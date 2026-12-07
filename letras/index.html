@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Gerador · Letra com Nome</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2300ae42'/><text x='16' y='24' font-size='22' font-family='Arial Black,Arial' font-weight='900' text-anchor='middle' fill='white'>A</text></svg>">
+<link rel="stylesheet" href="estilo.css">
+<script type="importmap">{ "imports": { "three": "./vendor/three.module.js" } }</script>
+<script src="vendor/clipper.js"></script>
+</head>
+<body>
+<header class="topo">
+    <div class="marca">
+        <div class="logo">A</div>
+        <div>
+            <div class="titulo">Letra com Nome</div>
+            <div class="subtitulo">Gerador para impressão 3D · Bambu Lab A1</div>
+        </div>
+    </div>
+    <div class="estado">
+        <span id="selo-pecas" class="selo">Carregando…</span>
+        <span id="medidas" class="medidas"></span>
+    </div>
+    <div class="acoes">
+        <button id="btn-stl" class="btn btn-verde" disabled>
+            <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16" /></svg>Baixar STL
+        </button>
+        <button id="btn-3mf" class="btn btn-contorno" disabled>
+            <svg viewBox="0 0 24 24"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16" /></svg>Baixar 3MF
+        </button>
+    </div>
+</header>
+
+<main class="principal">
+    <aside class="painel" id="painel"></aside>
+    <section class="visualizacao">
+        <div id="cena"></div>
+        <div class="vistas">
+            <button data-vista="3d" class="ativo">3D</button>
+            <button data-vista="topo">Topo</button>
+            <button data-vista="frente">Frente</button>
+            <button data-vista="ajustar" title="Enquadrar o modelo">⤢</button>
+        </div>
+        <div class="legenda" id="legenda"></div>
+        <div class="ajuda">Arraste para girar · Roda do mouse para zoom · Botão direito para mover</div>
+        <div class="carregando" id="carregando"><div class="girando"></div><span>Calculando…</span></div>
+    </section>
+</main>
+<div id="aviso" class="aviso"></div>
+<script type="module" src="estatico.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>

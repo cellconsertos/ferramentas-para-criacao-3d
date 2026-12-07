@@ -1,0 +1,11 @@
+Bibliotecas usadas (embutidas em app.js):
+
+three.js (inclui OrbitControls e GLTFLoader) - licença MIT
+Copyright © 2010-2025 three.js authors - https://github.com/mrdoob/three.js/blob/dev/LICENSE
+
+Clipper (JavaScript) 6.4.2 - Boost Software License 1.0
+Copyright © Angus Johnson 2010-2017 - http://www.angusj.com
+
+Serviços de IA (chamados pela internet, não embutidos):
+Hunyuan3D-2 (Tencent) - https://huggingface.co/spaces/tencent/Hunyuan3D-2
+TripoSR (Stability AI / Tripo) - https://huggingface.co/stabilityai/TripoSR
