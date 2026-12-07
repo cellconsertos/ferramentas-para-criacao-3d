@@ -6,7 +6,17 @@
 <meta name="theme-color" content="#232428">
 <title>Imagem para 3D · Gerador para impressão</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2300ae42'/><text x='16' y='22' font-size='14' font-family='Arial Black,Arial' font-weight='900' text-anchor='middle' fill='white'>3D</text></svg>">
-<link rel="stylesheet" href="estilo.css">
+<script>
+/* diagnóstico: mostra na tela se algo falhar ao carregar (some sozinho quando tudo dá certo) */
+(function(){
+  function faixa(t,cor){var d=document.getElementById('diag');if(!d){d=document.createElement('div');d.id='diag';d.style.cssText='position:fixed;left:8px;right:8px;bottom:8px;z-index:99999;color:#fff;padding:10px 12px;border-radius:8px;font:13px/1.4 sans-serif;white-space:pre-wrap';(document.body||document.documentElement).appendChild(d);}d.style.background=cor||'#b3261e';d.textContent=t;}
+  window.__diag=faixa;
+  window.addEventListener('error',function(e){faixa('Erro: '+(e.message||'arquivo não carregou')+(e.filename?' ('+e.filename.split('/').pop()+':'+e.lineno+')':'')+'\n'+navigator.userAgent);},true);
+  window.addEventListener('unhandledrejection',function(e){faixa('Erro: '+String(e.reason&&e.reason.message||e.reason)+'\n'+navigator.userAgent);});
+  window.addEventListener('load',function(){setTimeout(function(){if(!document.querySelector('#painel *'))faixa('As ferramentas não montaram (sem erro).\n'+navigator.userAgent);},4000);});
+})();
+</script>
+<link rel="stylesheet" href="estilo.css?v=3">
 </head>
 <body>
 <header class="topo">
@@ -67,6 +77,6 @@
     </section>
 </main>
 <div id="aviso" class="aviso"></div>
-<script src="app.js?v=2"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>
