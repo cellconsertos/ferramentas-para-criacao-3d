@@ -69,9 +69,15 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     if (!ABAS.some(function (a) { return a[0] === id; })) id = 'letras';
     destino = id;
     var qual = id === 'letras' ? 'letras' : id === 'corte' ? 'corte' : 'ferramentas';
+    var nova = !quadros[qual];
     var f = quadro(qual);
-    if (qual === 'ferramentas') {
-      try { if (f.contentWindow && f.contentWindow.location.hash !== '#' + id) f.contentWindow.location.hash = id; } catch (e) {}
+    // só troca o modo de uma página já carregada: no Safari do iPhone, mexer no endereço
+    // de um quadro que ainda está abrindo cancela o carregamento e a aba fica preta
+    if (qual === 'ferramentas' && !nova) {
+      try {
+        var w = f.contentWindow;
+        if (w && w.location.href.indexOf('ferramentas/') >= 0 && w.location.hash !== '#' + id) w.location.hash = id;
+      } catch (e) {}
     }
     for (var k in quadros) quadros[k].classList.toggle('visivel', quadros[k] === f);
     [].forEach.call(abas.children, function (b) { b.classList.toggle('ativa', b.dataset.aba === id); });
