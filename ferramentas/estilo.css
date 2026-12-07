@@ -385,3 +385,8 @@ label.soltar { display: block; }
     .valor input { font-size: 16px; }
     input[type=range] { height: 34px; }
 }
+
+/* cortador: prévia em preto e branco */
+canvas.pb { display: block; width: 100%; max-height: 220px; object-fit: contain; border-radius: 10px; border: 1px solid var(--borda); background: #fff; image-rendering: auto; }
+#pb-info { color: var(--laranja); font-size: 12px; }
+.subtitulo-grupo { margin: 18px 0 2px; padding-top: 12px; border-top: 1px solid var(--borda); color: var(--texto2); font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
