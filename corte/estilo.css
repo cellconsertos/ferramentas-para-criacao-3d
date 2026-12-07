@@ -1,0 +1,72 @@
+:root { --fundo:#1b1c1f; --painel:#232428; --painel2:#2a2c31; --painel3:#34363c; --borda:#3b3d44; --texto:#e8e9eb; --texto2:#9da0a8; --verde:#00ae42; --verde-claro:#19c95b; --laranja:#f0a030; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--fundo); color: var(--texto); font: 14px/1.4 "Segoe UI", system-ui, -apple-system, sans-serif; }
+body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; overflow: hidden; }
+button, input, select { font: inherit; color: inherit; }
+.topo { flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 12px; background: var(--painel); border-bottom: 1px solid var(--borda); flex-wrap: wrap; }
+.marca { display: flex; align-items: center; gap: 10px; }
+.logo { width: 34px; height: 34px; border-radius: 9px; background: var(--verde); color: #fff; font: 900 13px "Arial Black", Arial, sans-serif; display: grid; place-items: center; }
+.titulo { font-weight: 700; font-size: 16px; }
+.subtitulo { color: var(--texto2); font-size: 12px; }
+.selo { background: var(--painel3); color: var(--texto2); padding: 4px 10px; border-radius: 99px; font-size: 12px; }
+.acoes { margin-left: auto; display: flex; gap: 8px; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 38px; padding: 0 14px; border-radius: 9px; border: 1px solid transparent; background: var(--painel3); cursor: pointer; font-weight: 600; white-space: nowrap; }
+.btn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn-verde { background: var(--verde); color: #fff; }
+.btn-contorno { background: none; border-color: var(--borda); }
+.btn-peq { height: 32px; padding: 0 10px; font-size: 13px; }
+.largo { width: 100%; margin-top: 8px; }
+.principal { flex: 1; min-height: 0; display: flex; }
+.visualizacao { position: relative; flex: 1; min-width: 0; background: #16171a; }
+.tela { position: absolute; inset: 0; touch-action: none; }
+.tela canvas { display: block; width: 100%; height: 100%; }
+.vistas { position: absolute; top: 10px; right: 10px; display: flex; gap: 2px; background: var(--painel); border: 1px solid var(--borda); border-radius: 10px; padding: 3px; }
+.vistas button { border: 0; background: none; padding: 6px 10px; border-radius: 7px; color: var(--texto2); font-weight: 600; cursor: pointer; }
+.vistas button.ativo { background: var(--verde); color: #fff; }
+.desenho-barra { position: absolute; left: 10px; right: 10px; bottom: 10px; display: flex; align-items: center; gap: 8px; background: var(--painel); border: 1px solid var(--laranja); border-radius: 10px; padding: 8px 10px; }
+.desenho-barra span { flex: 1; font-size: 13px; }
+.desenho-barra[hidden], .separar[hidden], .vazio[hidden] { display: none; }
+.separar { position: absolute; left: 10px; bottom: 10px; background: var(--painel); border: 1px solid var(--borda); border-radius: 10px; padding: 6px 12px; font-size: 13px; color: var(--texto2); }
+.separar input { vertical-align: middle; width: 130px; accent-color: var(--verde); }
+.vazio { position: absolute; inset: 0; display: grid; place-items: center; }
+.escolher { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 28px 36px; border: 2px dashed var(--borda); border-radius: 14px; cursor: pointer; background: rgba(35,36,40,.85); }
+.escolher b { color: var(--verde-claro); font-size: 16px; }
+.escolher span { color: var(--texto2); }
+.painel { flex: none; width: 360px; overflow-y: auto; background: var(--painel); border-left: 1px solid var(--borda); padding: 10px; -webkit-overflow-scrolling: touch; }
+.grupo { background: var(--painel2); border: 1px solid var(--borda); border-radius: 12px; padding: 12px; margin-bottom: 10px; }
+.grupo-titulo { font-weight: 700; margin-bottom: 8px; }
+.info { color: var(--texto2); font-size: 13px; }
+.linha-botoes { display: flex; gap: 8px; margin-top: 8px; }
+.linha-botoes .btn { flex: 1; }
+.corte { border: 1px solid var(--borda); border-radius: 10px; padding: 10px; margin-bottom: 8px; background: var(--painel); }
+.corte.desligado { opacity: .5; }
+.corte-cab { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.corte-cab b { flex: 1; }
+.corte-cab .cor { width: 12px; height: 12px; border-radius: 3px; }
+.icone { width: 30px; height: 30px; border: 0; border-radius: 7px; background: var(--painel3); cursor: pointer; color: var(--texto2); }
+.campo { margin-top: 8px; }
+.campo > label { display: block; font-size: 12px; color: var(--texto2); margin-bottom: 4px; }
+.opcoes { display: flex; flex-wrap: wrap; gap: 4px; }
+.opcoes button { border: 1px solid var(--borda); background: none; border-radius: 8px; padding: 5px 9px; cursor: pointer; font-size: 13px; color: var(--texto2); }
+.opcoes button.ativo { background: var(--verde); border-color: var(--verde); color: #fff; }
+.deslizar { display: flex; align-items: center; gap: 8px; }
+.deslizar input[type=range] { flex: 1; accent-color: var(--verde); }
+.deslizar input[type=number] { width: 72px; background: var(--fundo); border: 1px solid var(--borda); border-radius: 7px; padding: 5px 6px; text-align: right; }
+.deslizar small { color: var(--texto2); width: 22px; }
+.nota { font-size: 12px; color: var(--texto2); margin-top: 6px; }
+.avisos { color: var(--laranja); font-size: 12px; }
+.peca { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--borda); }
+.peca:first-child { border-top: 0; }
+.peca .cor { width: 14px; height: 14px; border-radius: 4px; flex: none; }
+.peca .nome { flex: 1; }
+.peca small { color: var(--texto2); display: block; font-size: 11px; }
+.erro { position: fixed; left: 8px; right: 8px; bottom: 8px; z-index: 50; background: #b3261e; color: #fff; padding: 10px 12px; border-radius: 8px; font-size: 13px; }
+@media (max-width: 860px) {
+  .principal { flex-direction: column; }
+  .visualizacao { flex: none; height: 48vh; height: 48dvh; }
+  .painel { width: auto; flex: 1; border-left: 0; border-top: 1px solid var(--borda); }
+  .subtitulo { display: none; }
+  .topo { gap: 8px; }
+  .btn span { font-size: 13px; }
+}

@@ -46,6 +46,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     ['relevo', 'Relevo', ic('<rect x="3" y="4" width="18" height="16" rx="1.5"/><path d="M7 15l3-3 2 2 3-3 2 2"/>')],
     ['cortador', 'Cortador de biscoito', ic('<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>')],
     ['carimbo', 'Carimbo', ic('<path d="M9 3h6v4a3 3 0 0 1-1 2.2V12h5a1 1 0 0 1 1 1v3H4v-3a1 1 0 0 1 1-1h5V9.2A3 3 0 0 1 9 7z"/><path d="M5 20h14"/>')],
+    ['corte', 'Corte', ic('<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12"/>')],
     ['vaso', 'Vaso', ic('<path d="M8.5 3h7M9.5 3v3c-3 2-4.5 4.5-4.5 8 0 4 2.5 7 7 7s7-3 7-7c0-3.5-1.5-6-4.5-8V3"/>')]
   ];
   var abas = document.getElementById('abas'), palco = document.getElementById('palco');
@@ -55,9 +56,9 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   function quadro(qual) {
     if (!quadros[qual]) {
       var f = document.createElement('iframe');
-      f.title = qual === 'letras' ? 'Gerador de Letras' : 'Ferramentas de imagem para 3D';
+      f.title = qual === 'letras' ? 'Gerador de Letras' : qual === 'corte' ? 'Corte com encaixe' : 'Ferramentas de imagem para 3D';
       f.allow = 'clipboard-write';
-      f.src = qual === 'letras' ? 'letras/index.html' : 'ferramentas/index.html?v=2&embutido#' + destino;
+      f.src = qual === 'letras' ? 'letras/index.html' : qual === 'corte' ? 'corte/index.html?v=1' : 'ferramentas/index.html?v=2&embutido#' + destino;
       palco.appendChild(f);
       quadros[qual] = f;
     }
@@ -67,7 +68,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   function abrir(id) {
     if (!ABAS.some(function (a) { return a[0] === id; })) id = 'letras';
     destino = id;
-    var qual = id === 'letras' ? 'letras' : 'ferramentas';
+    var qual = id === 'letras' ? 'letras' : id === 'corte' ? 'corte' : 'ferramentas';
     var f = quadro(qual);
     if (qual === 'ferramentas') {
       try { if (f.contentWindow && f.contentWindow.location.hash !== '#' + id) f.contentWindow.location.hash = id; } catch (e) {}
