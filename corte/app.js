@@ -168,13 +168,13 @@ tela.addEventListener('drop', e => { e.preventDefault(); abrirArquivo(e.dataTran
 // ------------------------------------------------------------ cortes
 function novoCorte(tipo) {
     const l = est.lim;
-    if (tipo === 'desenho') return { tipo, vista: 'frente', pontos: [], suave: true, encaixe: { tipo: 'plug', diametro: 5, profundidade: 6, folga: 0.2, quantidade: 0 } };
+    if (tipo === 'desenho') return { tipo, vista: 'frente', pontos: [], suave: true, encaixe: { tipo: 'plug', forma: 'redondo', diametro: 5, profundidade: 6, folga: 0.2, quantidade: 0 } };
     // reto: primeiro corte deitado no meio; os seguintes em pé
     const eixo = est.cortes.filter(c => c.tipo === 'reto').length % 2 === 0 ? 'z' : 'x';
     const k = { x: 0, y: 1, z: 2 }[eixo];
     return {
         tipo, eixo, pos: +((l.min[k] + l.max[k]) / 2).toFixed(1), angulo: 0, formato: 'reto', altura: 6, passo: 12,
-        encaixe: { tipo: 'plug', diametro: 5, profundidade: 6, folga: 0.2, quantidade: 0 }
+        encaixe: { tipo: 'plug', forma: 'redondo', diametro: 5, profundidade: 6, folga: 0.2, quantidade: 0 }
     };
 }
 function adicionarCorte(tipo) {
@@ -262,26 +262,61 @@ function montarPainel() {
     desenharPreviaCortes();
 }
 
+const FORMAS = [['redondo', 'Redondo'], ['quadrado', 'Quadrado'], ['sextavado', 'Sextavado'], ['triangulo', 'Triângulo'], ['estrela', 'Estrela'], ['cruz', 'Cruz'], ['d', 'Com lado reto (D)'], ['conico', 'Cônico'], ['personalizado', 'Criar o meu']];
+
+// desenho do formato (mesma conta do núcleo, só para mostrar)
+function svgForma(forma, e) {
+    const r = 1, P = [];
+    const poli = (n, raio, giro = 0) => { for (let i = 0; i < n; i++) { const a = giro + i * 2 * Math.PI / n; P.push([raio * Math.cos(a), raio * Math.sin(a)]); } };
+    const estrela = (n, raio, interno) => { for (let i = 0; i < n * 2; i++) { const a = Math.PI / 2 + i * Math.PI / n; const rr = i % 2 ? raio * interno : raio; P.push([rr * Math.cos(a), rr * Math.sin(a)]); } };
+    let extra = '';
+    switch (forma) {
+        case 'quadrado': poli(4, r * Math.SQRT2, Math.PI / 4); break;
+        case 'sextavado': poli(6, r / Math.cos(Math.PI / 6)); break;
+        case 'triangulo': poli(3, r * 1.25, Math.PI / 2); break;
+        case 'estrela': estrela(5, r * 1.25, 0.5); break;
+        case 'cruz': P.push([-1.1, -.45], [-.45, -.45], [-.45, -1.1], [.45, -1.1], [.45, -.45], [1.1, -.45], [1.1, .45], [.45, .45], [.45, 1.1], [-.45, 1.1], [-.45, .45], [-1.1, .45]); break;
+        case 'd': for (let i = 0; i <= 24; i++) { const a = Math.asin(-0.4) + i / 24 * (Math.PI - 2 * Math.asin(-0.4)); P.push([Math.cos(a), Math.sin(a)]); } break;
+        case 'personalizado': { const n = Math.max(3, Math.min(12, Math.round(e.lados || 6))); if (e.pontas) estrela(n, 1.2, (e.miolo || 55) / 100); else poli(n, 1 / Math.cos(Math.PI / n), Math.PI / 2); break; }
+        case 'conico': extra = '<circle cx="0" cy="0" r="0.7" fill="none" stroke="#1b1c1f" stroke-width="0.08" stroke-dasharray="0.12 0.1"/>'; // falls through
+        default: for (let i = 0; i < 32; i++) { const a = i / 32 * 2 * Math.PI; P.push([Math.cos(a), Math.sin(a)]); }
+    }
+    const d = P.map((q, i) => (i ? 'L' : 'M') + q[0].toFixed(3) + ' ' + (-q[1]).toFixed(3)).join(' ') + 'Z';
+    return `<svg viewBox="-1.4 -1.4 2.8 2.8" width="22" height="22" style="vertical-align:middle"><path d="${d}" fill="currentColor"/>${extra}</svg>`;
+}
+
 function camposEncaixe(card, c, liso) {
     const e = c.encaixe;
+    if (e.tipo === 'quadrado') { e.tipo = 'plug'; e.forma = 'quadrado'; }
+    if (!e.forma) e.forma = 'redondo';
     if (!liso && e.tipo === 'andorinha') e.tipo = 'plug';
     const mudaE = (k2, v, refazer) => { e[k2] = v; if (refazer) montarPainel(); agendar(); };
-    const tipos = [['nenhum', 'Nenhum'], ['plug', 'Plug redondo'], ['quadrado', 'Plug quadrado'], ['pino', 'Pino solto']];
+    const tipos = [['nenhum', 'Nenhum'], ['plug', 'Plug (preso numa peça)'], ['pino', 'Pino solto']];
     if (liso) tipos.push(['andorinha', 'Rabo de andorinha']);
     card.appendChild(campo('Tipo de conector', opcoes(tipos, e.tipo, v => {
         if (v === 'andorinha' && e.diametro < 6) e.diametro = 8;
         mudaE('tipo', v, true);
     })));
-    if (e.tipo !== 'nenhum') {
-        card.appendChild(campo(e.tipo === 'andorinha' ? 'Largura do encaixe' : e.tipo === 'quadrado' ? 'Lado do plug' : 'Diâmetro', deslizar(2, 20, 0.5, e.diametro, 'mm', v => mudaE('diametro', v))));
-        card.appendChild(campo('Profundidade', deslizar(2, 20, 0.5, e.profundidade, 'mm', v => mudaE('profundidade', v))));
-        card.appendChild(campo('Folga (para encaixar sem forçar)', deslizar(0, 0.6, 0.05, e.folga, 'mm', v => mudaE('folga', v))));
-        if (e.tipo !== 'andorinha') card.appendChild(campo('Quantidade', opcoes([[0, 'Automático'], [1, '1'], [2, '2'], [3, '3'], [4, '4']], e.quantidade, v => mudaE('quantidade', v, true))));
-        const n = document.createElement('div'); n.className = 'nota';
-        n.textContent = { plug: 'O pino sai de uma peça e entra no furo da outra.', quadrado: 'Plug quadrado não deixa a peça girar.', pino: 'Furo nas duas peças + pinos separados para imprimir.', andorinha: 'Trilho em forma de rabo de andorinha: uma peça desliza na outra e trava.' }[e.tipo];
-        if (!liso) n.textContent += ' (Rabo de andorinha só aparece no corte reto liso.)';
-        card.appendChild(n);
+    if (e.tipo === 'nenhum') return;
+    if (e.tipo !== 'andorinha') {
+        const box = opcoes(FORMAS, e.forma, v => mudaE('forma', v, true));
+        [...box.children].forEach((b, i) => { b.innerHTML = svgForma(FORMAS[i][0], e) + ' ' + FORMAS[i][1]; });
+        card.appendChild(campo('Formato do conector', box));
+        if (e.forma === 'personalizado') {
+            card.appendChild(campo('Número de lados / pontas', deslizar(3, 12, 1, e.lados || 6, '', v => mudaE('lados', v, true))));
+            card.appendChild(campo('Estilo', opcoes([[false, 'Polígono'], [true, 'Estrela (com pontas)']], !!e.pontas, v => mudaE('pontas', v, true))));
+            if (e.pontas) card.appendChild(campo('Grossura do miolo da estrela', deslizar(25, 90, 1, e.miolo || 55, '%', v => mudaE('miolo', v, true))));
+        }
     }
+    card.appendChild(campo(e.tipo === 'andorinha' ? 'Largura do encaixe' : 'Tamanho (largura)', deslizar(2, 20, 0.5, e.diametro, 'mm', v => mudaE('diametro', v))));
+    card.appendChild(campo('Profundidade', deslizar(2, 20, 0.5, e.profundidade, 'mm', v => mudaE('profundidade', v))));
+    card.appendChild(campo('Folga (para encaixar sem forçar)', deslizar(0, 0.6, 0.05, e.folga, 'mm', v => mudaE('folga', v))));
+    if (e.tipo !== 'andorinha') card.appendChild(campo('Quantidade', opcoes([[0, 'Automático'], [1, '1'], [2, '2'], [3, '3'], [4, '4']], e.quantidade, v => mudaE('quantidade', v, true))));
+    const n = document.createElement('div'); n.className = 'nota';
+    n.textContent = { plug: 'O conector sai de uma peça e entra no furo da outra.', pino: 'Furo nas duas peças + conectores separados para imprimir.', andorinha: 'Trilho em forma de rabo de andorinha: uma peça desliza na outra e trava.' }[e.tipo];
+    if (e.tipo !== 'andorinha' && e.forma !== 'redondo' && e.forma !== 'conico') n.textContent += ' Formato não redondo não deixa a peça girar.';
+    if (!liso) n.textContent += ' (Rabo de andorinha só aparece no corte reto liso.)';
+    card.appendChild(n);
 }
 
 // ------------------------------------------------------------ desenho à mão

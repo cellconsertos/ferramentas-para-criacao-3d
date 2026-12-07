@@ -70,3 +70,5 @@ button, input, select { font: inherit; color: inherit; }
   .topo { gap: 8px; }
   .btn span { font-size: 13px; }
 }
+.opcoes button svg { color: var(--verde-claro); }
+.opcoes button.ativo svg { color: #fff; }

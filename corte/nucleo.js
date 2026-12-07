@@ -266,6 +266,26 @@ function pontosConectores(seccao, qtd, espaco, valida) {
     return esc;
 }
 
+// perfil 2D do conector (centrado na origem), "r" = metade da largura
+export function perfilConector(forma, r, enc = {}) {
+    const CS = W.CrossSection;
+    const poli = (n, raio, giro = 0) => { const p = []; for (let i = 0; i < n; i++) { const a = giro + i * 2 * Math.PI / n; p.push([raio * Math.cos(a), raio * Math.sin(a)]); } return CS.ofPolygons([p]); };
+    const estrela = (n, raio, interno) => { const p = []; for (let i = 0; i < n * 2; i++) { const a = Math.PI / 2 + i * Math.PI / n; const rr = i % 2 ? raio * interno : raio; p.push([rr * Math.cos(a), rr * Math.sin(a)]); } return CS.ofPolygons([p]); };
+    switch (forma) {
+        case 'quadrado': return CS.square([r * 2, r * 2], true);
+        case 'sextavado': return poli(6, r / Math.cos(Math.PI / 6));
+        case 'triangulo': return poli(3, r * 1.25, Math.PI / 2);
+        case 'estrela': return estrela(5, r * 1.25, 0.5);
+        case 'cruz': { const a = CS.square([r * 2.2, r * 0.9], true), b = CS.square([r * 0.9, r * 2.2], true); const u = a.add(b); a.delete(); b.delete(); return u; }
+        case 'd': { const c = CS.circle(r, 32), q = CS.square([r * 2, r * 2], true).translate([0, r * 0.6]); const u = c.intersect(q); c.delete(); q.delete(); return u; }
+        case 'personalizado': {
+            const n = Math.max(3, Math.min(12, Math.round(enc.lados || 6)));
+            return enc.pontas ? estrela(n, r * 1.2, Math.max(0.25, Math.min(0.9, (enc.miolo || 55) / 100))) : poli(n, r / Math.cos(Math.PI / n), Math.PI / 2);
+        }
+        default: return CS.circle(r, 32); // redondo e cônico
+    }
+}
+
 // aplica encaixes entre A (lado +n) e B (lado -n). Devolve { A, B, extras:[], aviso }
 function aplicarEncaixe(A, B, original, pl, enc) {
     const tipo = enc.tipo || 'nenhum';
@@ -342,17 +362,34 @@ function aplicarEncaixe(A, B, original, pl, enc) {
             const hz = altura(p);
             const em = (sol) => { const s = sol.translate([p[0], p[1], 0]); const w = s.transform(M); s.delete(); sol.delete(); return w; };
             const base = plano ? -1 : -(amp + 2); // o plug começa dentro da peça de baixo
+            const forma = enc.forma || (tipo === 'quadrado' ? 'quadrado' : 'redondo');
+            const conico = forma === 'conico';
+            const prof = perfilConector(forma, r, enc);
+            const furo = folga > 0 ? prof.offset(folga, 'Round') : prof.offset(0);
+            const topo = conico ? 0.7 : 1; // cônico afina na ponta
             if (tipo === 'pino') {
-                corteA.push(em(W.Manifold.cylinder(D * 2 + folga * 2, r + folga, r + folga, 32, true).translate([0, 0, hz])));
-                extras.push(em(W.Manifold.cylinder(D * 2 - 0.6, r, r, 32, true).translate([0, 0, hz])));
-            } else if (tipo === 'quadrado') {
-                const h1 = hz + D - 0.3 - base, h2 = hz + D - base;
-                somaB.push(em(W.Manifold.cube([r * 2, r * 2, h1], true).translate([0, 0, base + h1 / 2])));
-                corteA.push(em(W.Manifold.cube([r * 2 + folga * 2, r * 2 + folga * 2, h2], true).translate([0, 0, base + h2 / 2])));
-            } else { // plug redondo
-                somaB.push(em(W.Manifold.cylinder(hz + D - 0.3 - base, r, r, 32).translate([0, 0, base])));
-                corteA.push(em(W.Manifold.cylinder(hz + D - base, r + folga, r + folga, 32).translate([0, 0, base])));
+                // pino solto: furo dos dois lados + pino separado
+                if (conico) {
+                    const metade = (sec2, h) => { const a = sec2.extrude(h, 0, 0, [topo, topo]); const b = a.mirror([0, 0, 1]); const u = a.add(b); a.delete(); b.delete(); return u; };
+                    corteA.push(em(metade(furo, D + folga).translate([0, 0, hz])));
+                    extras.push(em(metade(prof, D - 0.3).translate([0, 0, hz])));
+                } else {
+                    corteA.push(em(furo.extrude(D * 2 + folga * 2, 0, 0, [1, 1], true).translate([0, 0, hz])));
+                    extras.push(em(prof.extrude(D * 2 - 0.6, 0, 0, [1, 1], true).translate([0, 0, hz])));
+                }
+            } else {
+                // plug preso na peça de baixo, entra no furo da de cima
+                const embaixo = hz - base; // parte que fica dentro da peça de baixo
+                const plug = prof.extrude(embaixo).translate([0, 0, base]);
+                const ponta = prof.extrude(D - 0.3, 0, 0, [topo, topo]).translate([0, 0, hz]);
+                const plugTodo = plug.add(ponta); plug.delete(); ponta.delete();
+                somaB.push(em(plugTodo));
+                const f1 = furo.extrude(embaixo).translate([0, 0, base]);
+                const f2 = furo.extrude(D, 0, 0, [topo, topo]).translate([0, 0, hz]);
+                const furoTodo = f1.add(f2); f1.delete(); f2.delete();
+                corteA.push(em(furoTodo));
             }
+            prof.delete(); furo.delete();
         }
     }
     comps.forEach(c => c.delete()); sec.delete();
