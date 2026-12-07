@@ -168,7 +168,7 @@ tela.addEventListener('drop', e => { e.preventDefault(); abrirArquivo(e.dataTran
 // ------------------------------------------------------------ cortes
 function novoCorte(tipo) {
     const l = est.lim;
-    if (tipo === 'desenho') return { tipo, vista: 'frente', pontos: [], suave: true };
+    if (tipo === 'desenho') return { tipo, vista: 'frente', pontos: [], suave: true, encaixe: { tipo: 'plug', diametro: 5, profundidade: 6, folga: 0.2, quantidade: 0 } };
     // reto: primeiro corte deitado no meio; os seguintes em pé
     const eixo = est.cortes.filter(c => c.tipo === 'reto').length % 2 === 0 ? 'z' : 'x';
     const k = { x: 0, y: 1, z: 2 }[eixo];
@@ -237,24 +237,8 @@ function montarPainel() {
             if (c.formato !== 'reto') {
                 card.appendChild(campo('Altura do desenho', deslizar(1, 30, 0.5, c.altura, 'mm', v => muda('altura', v))));
                 card.appendChild(campo('Tamanho de cada dente/onda', deslizar(3, 60, 0.5, c.passo, 'mm', v => muda('passo', v))));
-                const n = document.createElement('div'); n.className = 'nota'; n.textContent = 'O próprio formato já trava as peças no lugar (sem pino).'; card.appendChild(n);
-            } else {
-                const e = c.encaixe;
-                const mudaE = (k2, v, refazer) => { e[k2] = v; if (refazer) montarPainel(); agendar(); };
-                card.appendChild(campo('Encaixe', opcoes([['nenhum', 'Nenhum'], ['plug', 'Plug redondo'], ['quadrado', 'Plug quadrado'], ['pino', 'Pino solto'], ['andorinha', 'Rabo de andorinha']], e.tipo, v => {
-                    if (v === 'andorinha' && e.diametro < 6) e.diametro = 8;
-                    mudaE('tipo', v, true);
-                })));
-                if (e.tipo !== 'nenhum') {
-                    card.appendChild(campo(e.tipo === 'andorinha' ? 'Largura do encaixe' : e.tipo === 'quadrado' ? 'Lado do plug' : 'Diâmetro', deslizar(2, 20, 0.5, e.diametro, 'mm', v => mudaE('diametro', v))));
-                    card.appendChild(campo('Profundidade', deslizar(2, 20, 0.5, e.profundidade, 'mm', v => mudaE('profundidade', v))));
-                    card.appendChild(campo('Folga (para encaixar sem forçar)', deslizar(0, 0.6, 0.05, e.folga, 'mm', v => mudaE('folga', v))));
-                    if (e.tipo !== 'andorinha') card.appendChild(campo('Quantidade', opcoes([[0, 'Automático'], [1, '1'], [2, '2'], [3, '3'], [4, '4']], e.quantidade, v => mudaE('quantidade', v, true))));
-                    const n = document.createElement('div'); n.className = 'nota';
-                    n.textContent = { plug: 'O pino sai de uma peça e entra no furo da outra.', quadrado: 'Plug quadrado não deixa a peça girar.', pino: 'Furo nas duas peças + pinos separados para imprimir.', andorinha: 'Trilho em forma de rabo de andorinha: uma peça desliza na outra e trava.' }[e.tipo];
-                    card.appendChild(n);
-                }
             }
+            camposEncaixe(card, c, c.formato === 'reto');
         } else {
             card.appendChild(campo('Desenhar olhando de', opcoes([['frente', 'Frente'], ['lado', 'Lado'], ['topo', 'Cima']], c.vista, v => {
                 c.vista = v; c.pontos = []; montarPainel(); comecarDesenho(i);
@@ -270,10 +254,34 @@ function montarPainel() {
             const n = document.createElement('div'); n.className = 'nota';
             n.textContent = 'Marque pontos de um lado ao outro da peça, seguindo o contorno ou o detalhe que quiser. O corte atravessa a peça inteira nessa direção.';
             card.appendChild(n);
+            if (!c.encaixe) c.encaixe = { tipo: 'plug', diametro: 5, profundidade: 6, folga: 0.2, quantidade: 0 };
+            camposEncaixe(card, c, false);
         }
         box.appendChild(card);
     });
     desenharPreviaCortes();
+}
+
+function camposEncaixe(card, c, liso) {
+    const e = c.encaixe;
+    if (!liso && e.tipo === 'andorinha') e.tipo = 'plug';
+    const mudaE = (k2, v, refazer) => { e[k2] = v; if (refazer) montarPainel(); agendar(); };
+    const tipos = [['nenhum', 'Nenhum'], ['plug', 'Plug redondo'], ['quadrado', 'Plug quadrado'], ['pino', 'Pino solto']];
+    if (liso) tipos.push(['andorinha', 'Rabo de andorinha']);
+    card.appendChild(campo('Tipo de conector', opcoes(tipos, e.tipo, v => {
+        if (v === 'andorinha' && e.diametro < 6) e.diametro = 8;
+        mudaE('tipo', v, true);
+    })));
+    if (e.tipo !== 'nenhum') {
+        card.appendChild(campo(e.tipo === 'andorinha' ? 'Largura do encaixe' : e.tipo === 'quadrado' ? 'Lado do plug' : 'Diâmetro', deslizar(2, 20, 0.5, e.diametro, 'mm', v => mudaE('diametro', v))));
+        card.appendChild(campo('Profundidade', deslizar(2, 20, 0.5, e.profundidade, 'mm', v => mudaE('profundidade', v))));
+        card.appendChild(campo('Folga (para encaixar sem forçar)', deslizar(0, 0.6, 0.05, e.folga, 'mm', v => mudaE('folga', v))));
+        if (e.tipo !== 'andorinha') card.appendChild(campo('Quantidade', opcoes([[0, 'Automático'], [1, '1'], [2, '2'], [3, '3'], [4, '4']], e.quantidade, v => mudaE('quantidade', v, true))));
+        const n = document.createElement('div'); n.className = 'nota';
+        n.textContent = { plug: 'O pino sai de uma peça e entra no furo da outra.', quadrado: 'Plug quadrado não deixa a peça girar.', pino: 'Furo nas duas peças + pinos separados para imprimir.', andorinha: 'Trilho em forma de rabo de andorinha: uma peça desliza na outra e trava.' }[e.tipo];
+        if (!liso) n.textContent += ' (Rabo de andorinha só aparece no corte reto liso.)';
+        card.appendChild(n);
+    }
 }
 
 // ------------------------------------------------------------ desenho à mão

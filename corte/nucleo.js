@@ -80,7 +80,25 @@ export function linhaDoCorte(c, lim) {
         let p = (c.pontos || []).slice();
         if (p.length < 2) return null;
         if (c.suave && p.length > 2) p = suavizar(p);
-        return { pontos: p, plano: false };
+        const ini = p[0], dirC = unit(sub(p[p.length - 1], ini));
+        if (!Number.isFinite(dirC[0]) || (dirC[0] === 0 && dirC[1] === 0)) return null;
+        const nC = [-dirC[1], dirC[0]];
+        // h(s): quanto a linha desenhada se afasta da reta entre o primeiro e o último ponto
+        const h = s => {
+            const q = add(ini, mul(dirC, s));
+            let melhor = NaN;
+            for (let i = 0; i < p.length - 1; i++) {
+                const a = p[i], b = p[i + 1];
+                const ea = dot2(sub(a, q), dirC), eb = dot2(sub(b, q), dirC);
+                if ((ea > 0) === (eb > 0) && ea !== 0) continue;
+                const t = ea / (ea - eb || 1e-9);
+                const u = dot2(sub(a, q), nC) + t * (dot2(sub(b, q), nC) - dot2(sub(a, q), nC));
+                if (!Number.isFinite(melhor) || Math.abs(u) < Math.abs(melhor)) melhor = u;
+            }
+            return melhor;
+        };
+        let amp = 0; for (const q of p) amp = Math.max(amp, Math.abs(dot2(sub(q, ini), nC)));
+        return { pontos: p, plano: false, centro: ini, dir: dirC, normal: nC, h, amp };
     }
     // reto: a linha passa por (centro) com direção t; eixo diz qual coordenada é fixada
     let centro, ang = (c.angulo || 0) * Math.PI / 180, t;
@@ -95,7 +113,7 @@ export function linhaDoCorte(c, lim) {
         const h = f ? f(s) : 0;
         pts.push([centro[0] + t[0] * s + n[0] * h, centro[1] + t[1] * s + n[1] * h]);
     }
-    return { pontos: pts, plano: !f, centro, dir: t, normal: n };
+    return { pontos: pts, plano: !f, centro, dir: t, normal: n, h: f || (() => 0), amp: f ? (c.altura || 6) / 2 : 0 };
 }
 
 function funcaoFormato(c) {
@@ -141,6 +159,7 @@ function poligonoLado(pontos, lim, v) {
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
 const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
 const mul = (a, k) => [a[0] * k, a[1] * k];
+const dot2 = (a, b) => a[0] * b[0] + a[1] * b[1];
 const unit = a => { const l = Math.hypot(a[0], a[1]) || 1; return [a[0] / l, a[1] / l]; };
 
 // matriz (coluna) que leva o espaço local (x,y,z) para o mundo: x->a, y->b, z->d
@@ -169,7 +188,8 @@ function plano3D(linha, vistaNome, lim) {
     o[v.a] = linha.centro[0]; o[v.b] = linha.centro[1]; o[v.d] = (lim.min[v.d] + lim.max[v.d]) / 2;
     // lado A = lado para onde o polígono foi fechado (normal da corda)
     n[v.a] = linha.normal[0]; n[v.b] = linha.normal[1];
-    return { o, n };
+    const t = [0, 0, 0]; t[v.a] = linha.dir[0]; t[v.b] = linha.dir[1];
+    return { o, n, t, h: linha.h, amp: linha.amp || 0, plano: linha.plano };
 }
 
 function quadro(o, n) {
@@ -208,7 +228,7 @@ function distBorda(pt, polys) {
 }
 
 // escolhe pontos para os conectores dentro de uma seção (já encolhida)
-function pontosConectores(seccao, qtd, espaco) {
+function pontosConectores(seccao, qtd, espaco, valida) {
     const polys = seccao.toPolygons().map(p => p.map(q => [q[0], q[1]]));
     if (!polys.length) return [];
     const b = seccao.bounds();
@@ -225,16 +245,23 @@ function pontosConectores(seccao, qtd, espaco) {
         n = area > 2500 ? 3 : area > 900 ? 2 : 1;
     }
     cand.sort((x, y) => y.d - x.d);
-    const esc = [cand[0].p];
+    let tentativas = 0;
+    const ok = c => { if (!valida) return true; if (c.ok !== undefined) return c.ok; if (tentativas++ > 60) return (c.ok = false); return (c.ok = valida(c.p)); };
+    const esc = [];
+    for (const c of cand) { if (ok(c)) { esc.push(c.p); break; } if (tentativas > 60) break; }
+    if (!esc.length) return [];
     while (esc.length < n) {
-        let melhor = null, md = -1;
+        const ordem = [];
         for (const c of cand) {
+            if (c.ok === false) continue;
             const dm = Math.min(...esc.map(e => Math.hypot(e[0] - c.p[0], e[1] - c.p[1])));
-            const sc = dm + c.d * 0.3;
-            if (dm >= espaco && sc > md) { md = sc; melhor = c.p; }
+            if (dm >= espaco) ordem.push({ c, sc: dm + c.d * 0.3 });
         }
-        if (!melhor) break;
-        esc.push(melhor);
+        ordem.sort((x, y) => y.sc - x.sc);
+        let achou = null;
+        for (const o of ordem) { if (ok(o.c)) { achou = o.c.p; break; } if (tentativas > 60) break; }
+        if (!achou) break;
+        esc.push(achou);
     }
     return esc;
 }
@@ -251,6 +278,7 @@ function aplicarEncaixe(A, B, original, pl, enc) {
     const comps = sec.decompose();
     let corteA = [], somaB = [], extras = [], aviso = '';
     for (const comp of comps) {
+        if (tipo === 'andorinha' && !pl.plano) { aviso = 'Rabo de andorinha só funciona em corte reto liso; use plug ou pino neste corte.'; continue; }
         if (tipo === 'andorinha') {
             const bb = comp.bounds();
             const longoX = (bb.max[0] - bb.min[0]) >= (bb.max[1] - bb.min[1]);
@@ -285,22 +313,45 @@ function aplicarEncaixe(A, B, original, pl, enc) {
         }
         const margem = r + Math.max(1.2, r * 0.5);
         const interior = comp.offset(-margem, 'Round');
-        const pts = pontosConectores(interior, enc.quantidade || 0, r * 2 + 4);
+        // em corte com formato (zigue-zague, ondas, desenhado) a superfície não é plana:
+        // o conector vai até a superfície real e só vale se couber inteiro dentro da peça
+        const plano = pl.plano;
+        const amp = pl.amp || 0;
+        const altura = p2 => {
+            if (plano) return 0;
+            const w = [M[0] * p2[0] + M[4] * p2[1] + M[12], M[1] * p2[0] + M[5] * p2[1] + M[13], M[2] * p2[0] + M[6] * p2[1] + M[14]];
+            const sPos = (w[0] - pl.o[0]) * pl.t[0] + (w[1] - pl.o[1]) * pl.t[1] + (w[2] - pl.o[2]) * pl.t[2];
+            return pl.h(sPos);
+        };
+        const cabe = p2 => {
+            if (plano) return true;
+            const hz = altura(p2);
+            if (!Number.isFinite(hz)) return false;
+            const z0 = hz - (tipo === 'pino' ? D : amp + 2), z1 = hz + D;
+            const teste0 = W.Manifold.cylinder(z1 - z0, r + 0.8, r + 0.8, 16).translate([p2[0], p2[1], z0]);
+            const teste = teste0.transform(M); teste0.delete();
+            const dentroPeca = teste.intersect(original);
+            const ok = !dentroPeca.isEmpty() && dentroPeca.volume() >= teste.volume() * 0.97;
+            teste.delete(); dentroPeca.delete();
+            return ok;
+        };
+        const pts = pontosConectores(interior, enc.quantidade || 0, r * 2 + 4, cabe);
         interior.delete();
-        if (!pts.length) { aviso = 'Uma parte do corte é fina demais para o encaixe (diminua o diâmetro).'; continue; }
+        if (!pts.length) { aviso = 'Uma parte do corte é fina demais para o encaixe (diminua o diâmetro ou a profundidade).'; continue; }
         for (const p of pts) {
+            const hz = altura(p);
             const em = (sol) => { const s = sol.translate([p[0], p[1], 0]); const w = s.transform(M); s.delete(); sol.delete(); return w; };
+            const base = plano ? -1 : -(amp + 2); // o plug começa dentro da peça de baixo
             if (tipo === 'pino') {
-                corteA.push(em(W.Manifold.cylinder(D * 2 + folga * 2, r + folga, r + folga, 32, true)));
-                const hp = D * 2 - 0.6;
-                const pino = W.Manifold.cylinder(hp, r, r, 32, true);
-                extras.push(em(pino));
+                corteA.push(em(W.Manifold.cylinder(D * 2 + folga * 2, r + folga, r + folga, 32, true).translate([0, 0, hz])));
+                extras.push(em(W.Manifold.cylinder(D * 2 - 0.6, r, r, 32, true).translate([0, 0, hz])));
             } else if (tipo === 'quadrado') {
-                somaB.push(em(W.Manifold.cube([r * 2, r * 2, D - 0.3 + 1], true).translate([0, 0, (D - 0.3 + 1) / 2 - 1])));
-                corteA.push(em(W.Manifold.cube([r * 2 + folga * 2, r * 2 + folga * 2, D + 1], true).translate([0, 0, (D + 1) / 2 - 1])));
+                const h1 = hz + D - 0.3 - base, h2 = hz + D - base;
+                somaB.push(em(W.Manifold.cube([r * 2, r * 2, h1], true).translate([0, 0, base + h1 / 2])));
+                corteA.push(em(W.Manifold.cube([r * 2 + folga * 2, r * 2 + folga * 2, h2], true).translate([0, 0, base + h2 / 2])));
             } else { // plug redondo
-                somaB.push(em(W.Manifold.cylinder(D - 0.3 + 1, r, r, 32).translate([0, 0, -1])));
-                corteA.push(em(W.Manifold.cylinder(D + 1, r + folga, r + folga, 32).translate([0, 0, -1])));
+                somaB.push(em(W.Manifold.cylinder(hz + D - 0.3 - base, r, r, 32).translate([0, 0, base])));
+                corteA.push(em(W.Manifold.cylinder(hz + D - base, r + folga, r + folga, 32).translate([0, 0, base])));
             }
         }
     }
@@ -335,7 +386,7 @@ export function aplicarCortes(original, cortes) {
             let A = p.m.intersect(reg), B = p.m.subtract(reg);
             const vA = A.isEmpty() ? 0 : A.volume(), vB = B.isEmpty() ? 0 : B.volume();
             if (vA < 0.5 || vB < 0.5) { A.delete(); B.delete(); novas.push(p); continue; }
-            if (linha.plano && c.encaixe && c.encaixe.tipo !== 'nenhum') {
+            if (linha.centro && c.encaixe && c.encaixe.tipo !== 'nenhum') {
                 const pl = plano3D(linha, vn, lim);
                 const r = aplicarEncaixe(A, B, p.m, pl, c.encaixe);
                 A = r.A; B = r.B;

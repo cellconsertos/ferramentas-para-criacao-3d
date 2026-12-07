@@ -58,7 +58,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
       var f = document.createElement('iframe');
       f.title = qual === 'letras' ? 'Gerador de Letras' : qual === 'corte' ? 'Corte com encaixe' : 'Ferramentas de imagem para 3D';
       f.allow = 'clipboard-write';
-      f.src = qual === 'letras' ? 'letras/index.html' : qual === 'corte' ? 'corte/index.html?v=1' : 'ferramentas/index.html?v=3&embutido#' + destino;
+      f.src = qual === 'letras' ? 'letras/index.html' : qual === 'corte' ? 'corte/index.html?v=2' : 'ferramentas/index.html?v=3&embutido#' + destino;
       palco.appendChild(f);
       quadros[qual] = f;
     }
