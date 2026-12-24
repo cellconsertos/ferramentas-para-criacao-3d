@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#232428">
+<title>Corte e Gravação a Laser · Ferramentas para Criação 3D</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2300ae42'/><text x='16' y='22' font-size='14' font-family='Arial Black,Arial' font-weight='900' text-anchor='middle' fill='white'>3D</text></svg>">
+<link rel="stylesheet" href="estilo.css?v=2">
+<script type="importmap">{ "imports": { "three": "../letras/vendor/three.module.js" } }</script>
+</head>
+<body>
+<header class="topo">
+  <div class="marca"><div class="logo">3D</div><div><div class="titulo">Corte e Gravação a Laser</div><div class="subtitulo">Gerador de caixas para papelão e madeira</div></div></div>
+  <nav class="ferramentas-area" id="ferramentas-area"><button class="ativo" data-ferramenta="caixas">Gerador de caixas</button></nav>
+  <div class="acoes">
+    <button id="btn-svg" class="btn btn-verde"><svg viewBox="0 0 24 24"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16"/></svg><span>SVG</span></button>
+    <button id="btn-dxf" class="btn btn-contorno"><span>DXF</span></button>
+    <button id="btn-pdf" class="btn btn-contorno"><span>PDF</span></button>
+  </div>
+</header>
+<main class="principal">
+  <section class="visualizacao">
+    <div id="tela2d" class="tela2d"></div>
+    <div id="tela3d" class="tela" hidden></div>
+    <div class="medida" id="medida"></div>
+    <div class="vistas" id="vistas">
+      <button data-vista="2d" class="ativo">2D</button>
+      <button data-vista="3d">3D</button>
+    </div>
+    <button id="ajustar" class="btn btn-peq btn-contorno ajustar">Ajustar</button>
+    <div class="montagem" id="montagem" hidden>
+      <label><span id="montagem-nome">Montagem</span> <input id="dobrar" type="range" min="0" max="1" step="0.01" value="1"></label>
+      <label id="aberta-caixa"><input id="aberta" type="checkbox" checked> Tampa aberta</label>
+      <span id="montagem-nota"></span>
+    </div>
+  </section>
+  <aside class="painel">
+    <div class="grupo">
+      <div class="grupo-titulo">Material</div>
+      <div class="opcoes" id="material">
+        <button data-material="papel">Papel / papelão</button>
+        <button data-material="madeira">Madeira / MDF</button>
+      </div>
+      <div class="campo">
+        <label>Espessura do material</label>
+        <div class="opcoes" id="espessuras"></div>
+        <div class="deslizar" style="margin-top:6px"><input id="espessura" type="range" min="0.1" max="10" step="0.1"><input id="espessura-n" type="number" min="0.1" max="10" step="0.1"><small>mm</small></div>
+      </div>
+      <div id="campos-madeira" hidden>
+        <div class="campo"><label>Largura do dente</label><div class="deslizar"><input id="dente" type="range" min="4" max="40" step="0.5"><input id="dente-n" type="number" min="4" max="40" step="0.5"><small>mm</small></div></div>
+        <div class="campo"><label>Compensação do laser (kerf)</label><div class="deslizar"><input id="kerf" type="range" min="0" max="0.5" step="0.01"><input id="kerf-n" type="number" min="0" max="0.5" step="0.01"><small>mm</small></div>
+          <div class="nota">Largura que o feixe queima. Os dentes saem um pouco maiores para o encaixe ficar justo. Use 0 se o programa do laser já compensa.</div></div>
+      </div>
+    </div>
+    <div class="grupo">
+      <div class="grupo-titulo">Modelo</div>
+      <div class="modelos" id="modelos"></div>
+    </div>
+    <div class="grupo">
+      <div class="grupo-titulo">Medidas internas</div>
+      <div id="medidas"></div>
+    </div>
+    <div class="grupo" id="grupo-linhas">
+      <div class="grupo-titulo">Linha de dobra</div>
+      <div class="opcoes" id="dobra">
+        <button data-dobra="pontilhada">Pontilhada</button>
+        <button data-dobra="perfurada">Perfurada</button>
+        <button data-dobra="vinco">Vinco contínuo</button>
+      </div>
+      <div class="dois" id="tracos">
+        <div class="campo"><label>Traço (mm)</label><div class="deslizar"><input id="traco-n" type="number" min="0.2" max="20" step="0.1" style="width:100%"></div></div>
+        <div class="campo"><label>Espaço (mm)</label><div class="deslizar"><input id="espaco-n" type="number" min="0.2" max="20" step="0.1" style="width:100%"></div></div>
+      </div>
+      <div class="nota" id="nota-dobra"></div>
+    </div>
+    <div class="grupo">
+      <div class="grupo-titulo">Resumo</div>
+      <div class="legenda"><span><i style="border-color:#e53935"></i>Corte</span><span id="leg-dobra"><i style="border-color:#1e88e5;border-top-style:dashed"></i>Dobra</span></div>
+      <div id="resumo" class="info" style="margin-top:8px"></div>
+      <div id="avisos" class="avisos"></div>
+      <ul id="notas" class="lista-notas"></ul>
+    </div>
+  </aside>
+</main>
+<div id="erro" class="erro" hidden></div>
+<script>
+  window.addEventListener('error', function (e) { var d = document.getElementById('erro'); d.hidden = false; d.textContent = 'Erro: ' + e.message; });
+  window.addEventListener('unhandledrejection', function (e) { var d = document.getElementById('erro'); d.hidden = false; d.textContent = 'Erro: ' + (e.reason && e.reason.message || e.reason); });
+</script>
+<script type="module" src="app.js?v=3"></script>
+</body>
+</html>

@@ -48,7 +48,8 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
     ['carimbo', 'Carimbo', ic('<path d="M9 3h6v4a3 3 0 0 1-1 2.2V12h5a1 1 0 0 1 1 1v3H4v-3a1 1 0 0 1 1-1h5V9.2A3 3 0 0 1 9 7z"/><path d="M5 20h14"/>')],
     ['corte', 'Corte', ic('<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12"/>')],
     ['luminaria', 'Luminária', ic('<path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"/>')],
-    ['vaso', 'Vaso', ic('<path d="M8.5 3h7M9.5 3v3c-3 2-4.5 4.5-4.5 8 0 4 2.5 7 7 7s7-3 7-7c0-3.5-1.5-6-4.5-8V3"/>')]
+    ['vaso', 'Vaso', ic('<path d="M8.5 3h7M9.5 3v3c-3 2-4.5 4.5-4.5 8 0 4 2.5 7 7 7s7-3 7-7c0-3.5-1.5-6-4.5-8V3"/>')],
+    ['laser', 'Corte e Gravação a Laser', ic('<path d="M12 3v8"/><path d="M9 8l3 3 3-3"/><circle cx="12" cy="15" r="1.6"/><path d="M4 20h16M7 17.5l-1.5 1.5M17 17.5l1.5 1.5"/>')]
   ];
   var abas = document.getElementById('abas'), palco = document.getElementById('palco');
   var quadros = {};
@@ -57,9 +58,9 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   function quadro(qual) {
     if (!quadros[qual]) {
       var f = document.createElement('iframe');
-      f.title = qual === 'letras' ? 'Gerador de Letras' : qual === 'corte' ? 'Corte com encaixe' : qual === 'luminaria' ? 'Luminária' : 'Ferramentas de imagem para 3D';
+      f.title = qual === 'letras' ? 'Gerador de Letras' : qual === 'corte' ? 'Corte com encaixe' : qual === 'luminaria' ? 'Luminária' : qual === 'laser' ? 'Corte e Gravação a Laser' : 'Ferramentas de imagem para 3D';
       f.allow = 'clipboard-write';
-      f.src = qual === 'letras' ? 'letras/index.html' : qual === 'corte' ? 'corte/index.html?v=3' : qual === 'luminaria' ? 'luminaria/index.html?v=1' : 'ferramentas/index.html?v=3&embutido#' + destino;
+      f.src = qual === 'letras' ? 'letras/index.html' : qual === 'corte' ? 'corte/index.html?v=3' : qual === 'luminaria' ? 'luminaria/index.html?v=1' : qual === 'laser' ? 'laser/index.html?v=1' : 'ferramentas/index.html?v=3&embutido#' + destino;
       palco.appendChild(f);
       quadros[qual] = f;
     }
@@ -69,7 +70,7 @@ body { display: flex; flex-direction: column; height: 100vh; height: 100dvh; ove
   function abrir(id) {
     if (!ABAS.some(function (a) { return a[0] === id; })) id = 'letras';
     destino = id;
-    var qual = id === 'letras' ? 'letras' : id === 'corte' ? 'corte' : id === 'luminaria' ? 'luminaria' : 'ferramentas';
+    var qual = id === 'letras' ? 'letras' : id === 'corte' ? 'corte' : id === 'luminaria' ? 'luminaria' : id === 'laser' ? 'laser' : 'ferramentas';
     var nova = !quadros[qual];
     var f = quadro(qual);
     // só troca o modo de uma página já carregada: no Safari do iPhone, mexer no endereço
