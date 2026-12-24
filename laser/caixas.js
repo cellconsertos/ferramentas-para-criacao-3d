@@ -77,6 +77,8 @@ function arcoCorda(A, B, s, lado, n = 24) {
 }
 
 // ------------------------------------------------------------ peças de papel
+// marca a face para a gravação (tampa, frente, tras, esquerda, direita, fundo)
+const marcar = (P, i, g) => { if (i != null && i >= 0) P.faces[i].grav = g; return i; };
 function Peca(nome, colocar) { return { nome, faces: [], dobras: [], cortes: [], colocar }; }
 function face(P, pts, pai = -1, eixo = null, ang = 90, furos = [], extra = {}) {
     P.faces.push({ pts, pai, eixo, ang, furos, ...extra });
@@ -92,15 +94,16 @@ function bandeja(P, Lb, Wb, Hb, g, op = {}) {
     const fundo = face(P, rect(0, 0, Lb, Wb));
     const fr = face(P, rect(0, -Hb, Lb, Hb), fundo, [[0, 0], [Lb, 0]], 90);
     const tr = face(P, rect(0, Wb, Lb, Hb), fundo, [[0, Wb], [Lb, Wb]], 90);
-    face(P, rect(-Hb, 0, Hb, Wb), fundo, [[0, 0], [0, Wb]], 90);
-    face(P, rect(Lb, 0, Hb, Wb), fundo, [[Lb, 0], [Lb, Wb]], 90);
+    const es = face(P, rect(-Hb, 0, Hb, Wb), fundo, [[0, 0], [0, Wb]], 90);
+    const di = face(P, rect(Lb, 0, Hb, Wb), fundo, [[Lb, 0], [Lb, Wb]], 90);
     let ins = Math.min(g * 0.5, Hb * 0.15);
     if ((op.e || 0) >= ONDULADO) ins = Math.max(ins, op.e);
     const insFr = Math.max(ins, op.topoFrente || 0);
     const aba = (pai, A, B, n, ib = ins) => face(P, trap(A, B, n, g, ins, ib), pai, [A, B], 92);
     aba(fr, [0, 0], [0, -Hb], [-1, 0], insFr); aba(fr, [Lb, 0], [Lb, -Hb], [1, 0], insFr);
     aba(tr, [0, Wb], [0, Wb + Hb], [-1, 0]); aba(tr, [Lb, Wb], [Lb, Wb + Hb], [1, 0]);
-    return { fundo, fr, tr };
+    if (!op.semMarcas) { marcar(P, fundo, 'fundo'); marcar(P, fr, 'frente'); marcar(P, tr, 'tras'); marcar(P, es, 'esquerda'); marcar(P, di, 'direita'); }
+    return { fundo, fr, tr, es, di };
 }
 
 // tubo de 4 painéis (L, W, L, W) com aba de cola no fim
@@ -110,6 +113,7 @@ function tubo(P, Lp, Wp, Hp, g, furosFrente = []) {
     for (let i = 1; i < 4; i++) f[i] = face(P, rect(X[i], 0, X[i + 1] - X[i], Hp), f[i - 1], [[X[i], 0], [X[i], Hp]], 90);
     const ins = Math.min(g * 0.6, Hp * 0.15);
     face(P, trap([X[4], 0], [X[4], Hp], [1, 0], g, ins, ins), f[3], [[X[4], 0], [X[4], Hp]], 91);
+    marcar(P, f[0], 'frente'); marcar(P, f[1], 'direita'); marcar(P, f[2], 'tras'); marcar(P, f[3], 'esquerda');
     return { f, X };
 }
 
@@ -119,6 +123,7 @@ function fechoLingueta(P, T, i, emCima, Wp, Hp, e = 0) {
     const x0 = T.X[i], x1 = T.X[i + 1];
     const ab = v => emCima ? { angAberta: v } : {};
     const tampa = face(P, emCima ? rect(x0, Hp, x1 - x0, Wp) : rect(x0, -Wp, x1 - x0, Wp), T.f[i], [[x0, y], [x1, y]], 90, [], ab(-15));
+    marcar(P, tampa, emCima ? 'tampa' : 'fundo');
     const yy = emCima ? Hp + Wp : -Wp;
     const gr = e >= ONDULADO;
     const lg = lingueta([x0, yy], [x1, yy], n, gr ? clamp(Wp * 0.4, 15, 35) : clamp(Wp * 0.4, 10, 20), gr ? e + 1 : 1.2);
@@ -151,7 +156,8 @@ function papel(modelo, p, avisos, notas) {
         const Lt = LiT + e + 2 * e * kt, Wt = WiT + e, Ht = Math.min(p.tampa, Hb + 2 * e);
         if (p.tampa > Hb + 2 * e) avisos.push('A tampa ficou com a altura da caixa.');
         const tampa = Peca('Tampa', { modo: 'virada', pos: [0, Hb + e, 0], abrir: [0, Ht * 1.1 + 10, 0] });
-        bandeja(tampa, Lt, Wt, Ht, abaCola(Math.min(Lt, Wt), e), { e });
+        bandeja(tampa, Lt, Wt, Ht, abaCola(Math.min(Lt, Wt), e), { e, semMarcas: true });
+        marcar(tampa, 0, 'tampa');
         pecas.push(base, tampa);
         if (gr) notas.push(`Tampa ${fmt(LiT)} × ${fmt(WiT)} mm por dentro: ${fmt(folga)} mm de folga sobre a base montada.`);
         else notas.push(`Tampa ${fmt(Lt)} × ${fmt(Wt)} mm por dentro: ${fmt(2 * e + 1)} mm de folga sobre a base.`);
@@ -203,6 +209,7 @@ function papel(modelo, p, avisos, notas) {
             P.dobras.push(dobB, dobT);
         }
         P.dobras.push([[Pw, 0], [Pw, Lb]]);
+        P.faces[0].grav = 'frente'; P.faces[3].grav = 'tras';
         const g = abaCola(W, e);
         if (gr) avisos.push('Travesseiro precisa de material fino (até 1,5 mm): o ondulado não faz a dobra curva.');
         P.faces.push({ pts: trap([2 * Pw, 0], [2 * Pw, Lb], [1, 0], g, g * 0.7, g * 0.7), pai: -1, furos: [] });
@@ -212,16 +219,16 @@ function papel(modelo, p, avisos, notas) {
     } else if (modelo === 'piramide') {
         const Lb = L + e, Wb = W + e;
         const P = Peca('Pirâmide', { modo: 'mesa', pos: [0, 0, 0] });
-        const b = face(P, rect(0, 0, Lb, Wb));
+        const b = marcar(P, face(P, rect(0, 0, Lb, Wb)), 'fundo');
         const sF = Math.hypot(H, Wb / 2), sS = Math.hypot(H, Lb / 2);
         const aF = 180 - Math.atan2(H, Wb / 2) * 180 / Math.PI, aS = 180 - Math.atan2(H, Lb / 2) * 180 / Math.PI;
         const nF = [0, -H, Wb / 2], nS = [H, 0, Lb / 2];
         const dot = (nF[2] * nS[2]) / (Math.hypot(...nF) * Math.hypot(...nS));
         const aAba = Math.acos(dot) * 180 / Math.PI + 1;
-        const fr = face(P, [[0, 0], [Lb, 0], [Lb / 2, -sF]], b, [[0, 0], [Lb, 0]], aF);
-        const tr = face(P, [[0, Wb], [Lb / 2, Wb + sF], [Lb, Wb]], b, [[0, Wb], [Lb, Wb]], aF);
-        face(P, [[0, 0], [-sS, Wb / 2], [0, Wb]], b, [[0, 0], [0, Wb]], aS);
-        face(P, [[Lb, 0], [Lb, Wb], [Lb + sS, Wb / 2]], b, [[Lb, 0], [Lb, Wb]], aS);
+        const fr = marcar(P, face(P, [[0, 0], [Lb, 0], [Lb / 2, -sF]], b, [[0, 0], [Lb, 0]], aF), 'frente');
+        const tr = marcar(P, face(P, [[0, Wb], [Lb / 2, Wb + sF], [Lb, Wb]], b, [[0, Wb], [Lb, Wb]], aF), 'tras');
+        marcar(P, face(P, [[0, 0], [-sS, Wb / 2], [0, Wb]], b, [[0, 0], [0, Wb]], aS), 'esquerda');
+        marcar(P, face(P, [[Lb, 0], [Lb, Wb], [Lb + sS, Wb / 2]], b, [[Lb, 0], [Lb, Wb]], aS), 'direita');
         const g = clamp(Math.min(Lb, Wb) * 0.18, 7, 14);
         const aba = (pai, A, B, ref) => {
             const u = unit(sub(B, A)); let n = [-u[1], u[0]];
@@ -241,7 +248,7 @@ function papel(modelo, p, avisos, notas) {
         // na trava, as abas de canto da frente ficam mais baixas para não bater nas orelhas
         const B = bandeja(P, Lb, Wb, Hb, g, { e, topoFrente: trava ? g1 + eh + 1.5 + e * kt : 0 });
         const y0 = Wb + Hb, yf = y0 + Wb;
-        const tampa = face(P, rect(0, y0, Lb, Wb), B.tr, [[0, y0], [Lb, y0]], 90, [], { angAberta: 25 });
+        const tampa = marcar(P, face(P, rect(0, y0, Lb, Wb), B.tr, [[0, y0], [Lb, y0]], 90, [], { angAberta: 25 }), 'tampa');
         // abas laterais da tampa: entram por dentro das laterais (na trava, deixam livre a passagem das orelhas)
         const yfl = trava ? yf - (ys + e + 1.5) : yf;
         face(P, trap([0, yfl], [0, y0], [-1, 0], fh, fh * 0.5, fh * 0.3), tampa, [[0, yfl], [0, y0]], 92);
@@ -275,7 +282,7 @@ function papel(modelo, p, avisos, notas) {
         // dobra por cima das orelhas e trava com linguetas nos rasgos do fundo
         const Lb = L + 5 * e, Wb = W + 3 * e, Hb = H + e, Hi = Hb - Math.max(e, 0.5);
         const P = Peca('Caixa', { modo: 'mesa', pos: [0, 0, 0] });
-        const fundo = face(P, rect(0, 0, Lb, Wb));
+        const fundo = marcar(P, face(P, rect(0, 0, Lb, Wb)), 'fundo');
         const td = e + 2, cf = c => Math.min(td * 0.4, c * 0.2);
         // painel com linguetas na borda livre: base de A a B (dobra), largura h para o lado n
         const comLinguetas = (A, B, n, h, posicoes, tw, ia = 0, ib = 0) => {
@@ -293,11 +300,11 @@ function papel(modelo, p, avisos, notas) {
         const rasgo2 = (x0, y0, w, h) => [...rect(x0, y0, w, h), [x0, y0]];
         // frente dupla
         const twF = clamp(Lb * 0.18, 10, 40);
-        const fr = face(P, rect(0, -Hb, Lb, Hb), fundo, [[0, 0], [Lb, 0]], 90);
+        const fr = marcar(P, face(P, rect(0, -Hb, Lb, Hb), fundo, [[0, 0], [Lb, 0]], 90), 'frente');
         face(P, comLinguetas([0, -Hb], [Lb, -Hb], [0, -1], Hi, [0.25, 0.75], twF, 2 * e + 0.5, 2 * e + 0.5), fr, [[2 * e + 0.5, -Hb], [Lb - 2 * e - 0.5, -Hb]], 178);
         for (const k of [0.25, 0.75]) { const xc = (2 * e + 0.5) + (Lb - 4 * e - 1) * k; P.cortes.push(rasgo2(xc - twF / 2 - 0.5, -0.3, twF + 1, 2 * e + 0.9)); }
         // fundo de trás
-        const tr = face(P, rect(0, Wb, Lb, Hb), fundo, [[0, Wb], [Lb, Wb]], 90);
+        const tr = marcar(P, face(P, rect(0, Wb, Lb, Hb), fundo, [[0, Wb], [Lb, Wb]], 90), 'tras');
         // orelhas nas pontas da frente e de trás (ficam presas dentro das laterais duplas)
         const de = clamp(Wb * 0.3, 10, 45), iaO = e + 0.5, ibO = Math.max(2, e + 1);
         const orelha = (pai, A, B, n) => face(P, trap(A, B, n, de, iaO, ibO), pai, [A, B], 92);
@@ -305,8 +312,8 @@ function papel(modelo, p, avisos, notas) {
         orelha(tr, [0, Wb], [0, Wb + Hb], [-1, 0]); orelha(tr, [Lb, Wb], [Lb, Wb + Hb], [1, 0]);
         // laterais duplas
         const iF = 2 * e + 1, iT = e + 1, twL = clamp(Wb * 0.18, 10, 40);
-        const le = face(P, rect(-Hb, 0, Hb, Wb), fundo, [[0, 0], [0, Wb]], 90);
-        const ld = face(P, rect(Lb, 0, Hb, Wb), fundo, [[Lb, 0], [Lb, Wb]], 90);
+        const le = marcar(P, face(P, rect(-Hb, 0, Hb, Wb), fundo, [[0, 0], [0, Wb]], 90), 'esquerda');
+        const ld = marcar(P, face(P, rect(Lb, 0, Hb, Wb), fundo, [[Lb, 0], [Lb, Wb]], 90), 'direita');
         face(P, comLinguetas([-Hb, Wb], [-Hb, 0], [-1, 0], Hi, [0.3, 0.7], twL, iT, iF), le, [[-Hb, Wb - iT], [-Hb, iF]], 178);
         face(P, comLinguetas([Lb + Hb, 0], [Lb + Hb, Wb], [1, 0], Hi, [0.3, 0.7], twL, iF, iT), ld, [[Lb + Hb, iF], [Lb + Hb, Wb - iT]], 178);
         for (const k of [0.3, 0.7]) {
@@ -315,7 +322,7 @@ function papel(modelo, p, avisos, notas) {
         }
         // tampa acoplada com abas laterais e lingueta de encaixe na frente
         const y0 = Wb + Hb, Wl = Wb - e * (gr ? 2 : 1);
-        const tampa = face(P, rect(0, y0, Lb, Wl), tr, [[0, y0], [Lb, y0]], 90, [], { angAberta: 25 });
+        const tampa = marcar(P, face(P, rect(0, y0, Lb, Wl), tr, [[0, y0], [Lb, y0]], 90, [], { angAberta: 25 }), 'tampa');
         const fh = clamp(Hb * 0.5, 8, 35), yf = y0 + Wl;
         face(P, trap([0, yf], [0, y0], [-1, 0], fh, fh * 0.5, Math.max(fh * 0.3, e + 1)), tampa, [[0, yf], [0, y0]], 92);
         face(P, trap([Lb, y0], [Lb, yf], [1, 0], fh, Math.max(fh * 0.3, e + 1), fh * 0.5), tampa, [[Lb, y0], [Lb, yf]], 92);
@@ -330,7 +337,7 @@ function papel(modelo, p, avisos, notas) {
         const P = Peca('Caixa', { modo: 'mesa', pos: [0, 0, 0] });
         const B = bandeja(P, Lb, Wb, Hb, g, { e });
         const y0 = Wb + Hb, Wl = Wb + 2 * e;
-        const tampa = face(P, rect(-e, y0, Lb + 2 * e, Wl), B.tr, [[0, y0], [Lb, y0]], 90, [], { angAberta: 25 });
+        const tampa = marcar(P, face(P, rect(-e, y0, Lb + 2 * e, Wl), B.tr, [[0, y0], [Lb, y0]], 90, [], { angAberta: 25 }), 'tampa');
         const fh = clamp(Hb * 0.5, 10, 25);
         const lg = lingueta([-e, y0 + Wl], [Lb + e, y0 + Wl], [0, 1], fh, 1);
         face(P, lg, tampa, [lg[0], lg[1]], 92);
@@ -515,9 +522,9 @@ function madeira(modelo, p, avisos, notas) {
     const X = [1, 0, 0], Y = [0, 1, 0], Z = [0, 0, 1], mZ = [0, 0, -1];
     const pecas = [];
     const add3 = (nome, contorno, furos, O, ex, ey, extra = {}) => pecas.push({ nome, contorno, furos, O, ex, ey, ...extra });
-    add3('Fundo', painel(Lo, Wo, ['M', 'M', 'M', 'M'], t, fw), [], [0, 0, Wo], X, mZ);
-    add3('Frente', painel(Lo, Ho, ['F', 'M', 'S', 'M'], t, fw), [], [0, 0, Wo - t], X, Y);
-    add3('Trás', painel(Lo, Ho, ['F', 'M', 'S', 'M'], t, fw), [], [0, 0, 0], X, Y);
+    add3('Fundo', painel(Lo, Wo, ['M', 'M', 'M', 'M'], t, fw), [], [0, 0, Wo], X, mZ, { grav: 'fundo' });
+    add3('Frente', painel(Lo, Ho, ['F', 'M', 'S', 'M'], t, fw), [], [0, 0, Wo - t], X, Y, { grav: 'frente' });
+    add3('Trás', painel(Lo, Ho, ['F', 'M', 'S', 'M'], t, fw), [], [0, 0, 0], X, Y, { grav: 'tras' });
     let lado, furosLado = [];
     if (modelo === 'maleta') {
         const hh = p.alca, r = Math.min(Wo / 2, hh);
@@ -533,8 +540,8 @@ function madeira(modelo, p, avisos, notas) {
         if (hp < lh + 12) avisos.push('Alça baixa: aumente a altura da alça.');
         notas.push('A alça encaixa nos rasgos das laterais: monte as laterais com a alça antes de fechar a frente e o fundo.');
     } else lado = painel(Wo, Ho, ['F', 'F', 'S', 'F'], t, fw);
-    add3('Lateral esquerda', lado, furosLado, [t, 0, 0], Z, Y);
-    add3('Lateral direita', lado, furosLado, [Lo, 0, 0], Z, Y);
+    add3('Lateral esquerda', lado, furosLado, [t, 0, 0], Z, Y, { grav: 'esquerda' });
+    add3('Lateral direita', lado, furosLado, [Lo, 0, 0], Z, Y, { grav: 'direita' });
     if (modelo === 'presente' || modelo === 'visor' || modelo === 'bombom') {
         const fol = 0.3, gL = Lo - 2 * t - 2 * fol, gW = Wo - 2 * t - 2 * fol;
         let furoT = [], furoG = [];
@@ -546,7 +553,7 @@ function madeira(modelo, p, avisos, notas) {
             furoG = [rect(m - 4 - d, m - 4 - d, aL, aW)];
             notas.push(`Visor: acrílico de ${fmt(aL)} × ${fmt(aW)} mm (até ${fmt(t)} mm de espessura), encaixado no recorte da guia e colado sob a tampa.`);
         }
-        add3('Tampa', rect(0, 0, Lo, Wo), furoT, [0, Ho, Wo], X, mZ, { tampa: true });
+        add3('Tampa', rect(0, 0, Lo, Wo), furoT, [0, Ho, Wo], X, mZ, { tampa: true, grav: 'tampa' });
         add3('Guia da tampa', rect(0, 0, gL, gW), furoG, [t + fol, Ho - t, Wo - t - fol], X, mZ, { tampa: true });
         notas.push('A guia é colada embaixo da tampa e encaixa por dentro da caixa.');
     }

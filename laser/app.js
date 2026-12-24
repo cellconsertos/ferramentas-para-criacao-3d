@@ -1,8 +1,9 @@
 // app.js - área Corte e Gravação a Laser: gerador de caixas
 import * as THREE from 'three';
 import { OrbitControls } from '../letras/vendor/OrbitControls.js';
-import { MODELOS, LIMITES, gerar, linhasFinais, fmt } from './caixas.js?v=5';
-import * as EX from './exportar.js?v=5';
+import { MODELOS, LIMITES, gerar, linhasFinais, fmt } from './caixas.js?v=6';
+import * as EX from './exportar.js?v=6';
+import * as GR from './gravacao.js?v=6';
 
 const $ = s => document.querySelector(s);
 const CHAVE = 'laser-caixas-v1';
@@ -27,15 +28,19 @@ const ESPESSURAS = {
 // ------------------------------------------------------------ estado (fica salvo no aparelho)
 const est = {
     material: 'papel', modelo: 'presente', vista: '2d', esp: { papel: 0.45, madeira: 3 }, dente: 10, kerf: 0.1,
-    dobra: 'pontilhada', pontTraco: 2, pontEspaco: 2, perfTraco: 4, perfEspaco: 1.5, medidas: {}, montagem: 1, aberta: false
+    dobra: 'pontilhada', pontTraco: 2, pontEspaco: 2, perfTraco: 4, perfEspaco: 1.5, medidas: {}, montagem: 1, aberta: false,
+    grav: { elementos: [], sel: null }
 };
 try { Object.assign(est, JSON.parse(localStorage.getItem(CHAVE) || '{}')); } catch (e) {}
+if (!est.grav || !Array.isArray(est.grav.elementos)) est.grav = { elementos: [], sel: null };
 for (const m of MODELOS) { est.medidas[m.id] = est.medidas[m.id] || {}; for (const [id, , pad] of m.campos) if (est.medidas[m.id][id] == null) est.medidas[m.id][id] = pad; }
-const salvar = () => { try { localStorage.setItem(CHAVE, JSON.stringify(est)); } catch (e) {} };
+// se as imagens não couberem no armazenamento do navegador, salva o resto sem elas
+const salvar = () => { try { localStorage.setItem(CHAVE, JSON.stringify(est)); } catch (e) { try { localStorage.setItem(CHAVE, JSON.stringify({ ...est, grav: { ...est.grav, elementos: est.grav.elementos.filter(x => x.tipo !== 'imagem') } })); } catch (e2) {} } };
 const modeloAtual = () => MODELOS.find(m => m.id === est.modelo) || MODELOS[0];
 if (est.material === 'madeira' && !modeloAtual().madeira) est.modelo = 'presente';
 
 let res = null, lin = null, trocouModelo = true;
+let folha = null, quadros = [], instancias = [], espelho = new Map(), avisosGrav = [];   // gravação: veja a seção personalização
 
 // ------------------------------------------------------------ painel
 function deslizar(range, num, get, set) {
@@ -118,6 +123,8 @@ function regenerar() {
     const o = { material: est.material, modelo: est.modelo, espessura: est.esp[est.material], dente: est.dente, kerf: est.kerf, medidas: est.medidas[est.modelo] };
     res = gerar(o);
     lin = linhasFinais(res, est);
+    quadros = calcularQuadros();
+    montarFolha();
     const c = res.caixa, w = c.x1 - c.x0, h = c.y1 - c.y0;
     const cabe = (a, b) => (w <= a && h <= b) || (w <= b && h <= a);
     const folha = cabe(200, 287) ? 'cabe em A4' : cabe(287, 410) ? 'cabe em A3' : cabe(400, 600) ? 'cabe em 40 × 60 cm' : 'maior que 40 × 60 cm';
@@ -128,9 +135,9 @@ function regenerar() {
         r += '<br>' + res.pecas.map(pc => { const xs = pc.contorno.map(q => q[0]), ys = pc.contorno.map(q => q[1]); return `${pc.nome}: ${fmt(Math.max(...xs) - Math.min(...xs))} × ${fmt(Math.max(...ys) - Math.min(...ys))}`; }).join('<br>');
     } else r += ': ' + res.pecas.map(p => p.nome).join(', ') + '.';
     $('#resumo').innerHTML = r;
-    $('#avisos').innerHTML = res.avisos.join('<br>');
+    mostrarAvisos();
     $('#notas').innerHTML = res.notas.map(n => `<li>${n}</li>`).join('');
-    if (trocouModelo) v2.manual = false;
+    if (trocouModelo) { v2.manual = false; montarGrav(); }
     if (!v2.manual) ajustar2D();
     desenhar2D();
     cena3d.sujo = true;
@@ -174,22 +181,36 @@ function desenhar2D() {
         ctx.stroke();
     }
     ctx.fillStyle = res.tipo === 'madeira' ? '#c99a63' : (res.p.e >= 1 ? '#cfa878' : '#ece6da');
+    // peças gravadas podem sair espelhadas (veja montarFolha)
+    const vira = (j, pl) => { const ex = espelho.get(j); return ex ? pl.map(q => [2 * ex.xm - q[0], q[1]]) : pl; };
     ctx.beginPath();
-    if (res.tipo === 'madeira') for (const pc of res.pecas) { const [dx, dy] = pc.desloc; for (const pl of [pc.contorno, ...pc.furos]) caminho(pl.map(q => [q[0] + dx, q[1] + dy]), true); }
-    else for (const pc of res.pecas) for (const f of pc.faces) { caminho(f.pts, true); for (const h of f.furos) caminho(h, true); }
+    if (res.tipo === 'madeira') res.pecas.forEach((pc, j) => { const [dx, dy] = pc.desloc; for (const pl of [pc.contorno, ...pc.furos]) caminho(vira(j, pl.map(q => [q[0] + dx, q[1] + dy])), true); });
+    else res.pecas.forEach((pc, j) => { for (const f of pc.faces) { caminho(vira(j, f.pts), true); for (const h of f.furos) caminho(vira(j, h), true); } });
     ctx.fill('evenodd');
+    desenharArte2D(dpr);
     ctx.lineJoin = 'round'; ctx.lineCap = 'round';
     ctx.lineWidth = 1.6 * dpr;
-    ctx.strokeStyle = '#1e88e5'; ctx.beginPath(); for (const pl of lin.dobra) caminho(pl); ctx.stroke();
-    ctx.strokeStyle = '#e53935'; ctx.beginPath(); for (const pl of lin.corte) caminho(pl); ctx.stroke();
+    ctx.strokeStyle = '#1e88e5'; ctx.beginPath(); for (const pl of folha.dobra) caminho(pl); ctx.stroke();
+    ctx.strokeStyle = '#e53935'; ctx.beginPath(); for (const pl of folha.corte) caminho(pl); ctx.stroke();
     ctx.fillStyle = 'rgba(60,40,20,.75)'; ctx.font = `600 ${12 * dpr}px "Segoe UI", system-ui, sans-serif`; ctx.textAlign = 'center';
-    if (res.pecas.length > 1 && v2.s > 0.6 * dpr) for (const pc of res.pecas) ctx.fillText(pc.nome, sx(pc.rotulo[0]), sy(pc.rotulo[1]));
+    if (res.pecas.length > 1 && v2.s > 0.6 * dpr) res.pecas.forEach((pc, j) => { const [p] = vira(j, [pc.rotulo]); ctx.fillText(pc.nome, sx(p[0]), sy(p[1])); });
+    desenharAlcas2D(dpr);
 }
 // arrastar, roda do mouse e pinça
 const toques = new Map();
 let pinca = null;
-tela2.addEventListener('pointerdown', e => { tela2.setPointerCapture(e.pointerId); toques.set(e.pointerId, [e.offsetX, e.offsetY]); pinca = null; });
+const dprAtual = () => Math.min(2, window.devicePixelRatio || 1);
+tela2.addEventListener('pointerdown', e => {
+    tela2.setPointerCapture(e.pointerId);
+    if (!toques.size && !arrasto) {   // pegou um elemento da gravação?
+        const px = e.offsetX * dprAtual(), py = e.offsetY * dprAtual(), hit = acertar(px, py);
+        if (hit) { comecarArrasto(hit, px, py); arrasto.id = e.pointerId; desenhar2D(); return; }
+    }
+    toques.set(e.pointerId, [e.offsetX, e.offsetY]); pinca = null;
+});
 tela2.addEventListener('pointermove', e => {
+    if (arrasto) { if (e.pointerId === arrasto.id) moverArrasto(e.offsetX * dprAtual(), e.offsetY * dprAtual(), e.shiftKey); return; }
+    if (!toques.size && e.pointerType === 'mouse') { const h = acertar(e.offsetX * dprAtual(), e.offsetY * dprAtual()); tela2.style.cursor = h ? (h.modo === 'mover' ? 'move' : h.modo === 'girar' ? 'alias' : 'nwse-resize') : ''; }
     if (!toques.has(e.pointerId)) return;
     const dpr = Math.min(2, window.devicePixelRatio || 1), ant = toques.get(e.pointerId), atual = [e.offsetX, e.offsetY];
     toques.set(e.pointerId, atual);
@@ -201,7 +222,7 @@ tela2.addEventListener('pointermove', e => {
     }
     v2.manual = true; desenhar2D();
 });
-const solta = e => { toques.delete(e.pointerId); pinca = null; };
+const solta = e => { if (arrasto && e.pointerId === arrasto.id) { acabarArrasto(); return; } toques.delete(e.pointerId); pinca = null; };
 tela2.addEventListener('pointerup', solta); tela2.addEventListener('pointercancel', solta);
 function zoom(f, [x, y]) { v2.ox = x - (x - v2.ox) * f; v2.oy = y - (y - v2.oy) * f; v2.s *= f; }
 tela2.addEventListener('wheel', e => { e.preventDefault(); const dpr = Math.min(2, window.devicePixelRatio || 1); zoom(Math.exp(-e.deltaY * 0.0015), [e.offsetX * dpr, e.offsetY * dpr]); v2.manual = true; desenhar2D(); }, { passive: false });
@@ -295,6 +316,7 @@ function montar3D() {
             grupo.add(o); objetos.push({ obj: o, pc, i });
         });
     }
+    gravar3D();
     transparencia();
     montarCotas();
     posicionar3D();
@@ -435,6 +457,7 @@ function transparencia() {
     const tr = !!est.transparente;
     grupo.traverse(o => {
         if (!o.isMesh) return;
+        if (o.userData.grav) { o.material.opacity = tr ? 0.5 : 1; return; }
         o.material.transparent = tr; o.material.opacity = tr ? 0.32 : 1; o.material.depthWrite = !tr; o.material.needsUpdate = true;
     });
 }
@@ -497,11 +520,397 @@ function nomeArquivo(ext) {
     n += `-${res.tipo}-${String(Math.round(p.e * 100) / 100)}mm`;
     return n.replace(/,/g, '.') + '.' + ext;
 }
-$('#btn-svg').onclick = () => EX.baixar(EX.svg(lin), nomeArquivo('svg'), 'image/svg+xml');
-$('#btn-dxf').onclick = () => EX.baixar(EX.dxf(lin), nomeArquivo('dxf'), 'application/dxf');
-$('#btn-pdf').onclick = () => EX.baixar(EX.pdf(lin), nomeArquivo('pdf'), 'application/pdf');
+$('#btn-svg').onclick = () => EX.baixar(EX.svg(folha), nomeArquivo('svg'), 'image/svg+xml');
+$('#btn-dxf').onclick = () => EX.baixar(EX.dxf(folha), nomeArquivo('dxf'), 'application/dxf');
+$('#btn-pdf').onclick = () => EX.baixar(EX.pdf(folha), nomeArquivo('pdf'), 'application/pdf');
+
+// ------------------------------------------------------------ personalização: gravação a laser
+// Cada elemento (texto ou imagem) vai em uma ou várias faces, sempre na mesma posição relativa ao centro da face,
+// medida "olhando a face por fora, com a caixa em pé". A arte é gerada com altura de referência 10 mm e escalada.
+const NOMES_FACE = { tampa: 'Tampa', frente: 'Frente', tras: 'Trás', esquerda: 'Lateral esq.', direita: 'Lateral dir.', fundo: 'Fundo' };
+const NOMES_LONGOS = { tampa: 'tampa', frente: 'frente', tras: 'trás', esquerda: 'lateral esquerda', direita: 'lateral direita', fundo: 'fundo' };
+const ORDEM_FACE = ['tampa', 'frente', 'tras', 'esquerda', 'direita', 'fundo'];
+const REF = 10;
+const V3 = (a = 0, b = 0, c = 0) => new THREE.Vector3(a, b, c);
+const caixaPts = pts => { let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity; for (const q of pts) { a = Math.min(a, q[0]); b = Math.min(b, q[1]); c = Math.max(c, q[0]); d = Math.max(d, q[1]); } return { x0: a, y0: b, x1: c, y1: d }; };
+const m2 = (A, B) => [A[0] * B[0] + A[1] * B[2], A[0] * B[1] + A[1] * B[3], A[2] * B[0] + A[3] * B[2], A[2] * B[1] + A[3] * B[3]];
+const ap2 = (A, v) => [A[0] * v[0] + A[1] * v[1], A[2] * v[0] + A[3] * v[1]];
+const tr2 = A => [A[0], A[2], A[1], A[3]];
+const rot2 = g => { const r = g * Math.PI / 180, c = Math.cos(r), s = Math.sin(r); return [c, -s, s, c]; };
+
+// faces que aceitam gravação, com o referencial de cada uma: q.A leva (direita, cima) da face vista de fora para a folha
+function calcularQuadros() {
+    const lista = [];
+    if (res.tipo === 'madeira') {
+        const p = res.p, centro = V3((p.L + 2 * p.e) / 2, (p.H + p.e) / 2, (p.W + 2 * p.e) / 2);
+        res.pecas.forEach((pc, j) => {
+            if (!pc.grav) return;
+            const ex = V3(...pc.ex), ey = V3(...pc.ey), ez = ex.clone().cross(ey), b = caixaPts(pc.contorno), c = [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2];
+            const mundo = V3(...pc.O).addScaledVector(ex, c[0]).addScaledVector(ey, c[1]).addScaledVector(ez, p.e / 2);
+            lista.push({ grav: pc.grav, j, i: -1, c, d: pc.desloc, pts: pc.contorno, ex, ey, ez, mundo });
+        });
+        orientar(lista, centro);
+    } else if (res.pecas[0].travesseiro) {
+        const pc = res.pecas[0];
+        for (const i of [0, 3]) {
+            const f = pc.faces[i], b = caixaPts(f.pts);
+            lista.push({ grav: f.grav, j: 0, i, c: [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2], d: [0, 0], pts: f.pts, A: [0, 1, 1, 0], espelho: true });
+        }
+    } else {
+        const Ms = res.pecas.map(pc => matrizesPeca(pc, 1, 0)), caixa = new THREE.Box3(), v = V3();
+        res.pecas.forEach((pc, j) => pc.faces.forEach((f, i) => { if (!f.fora) for (const q of f.pts) caixa.expandByPoint(v.set(q[0], q[1], 0).applyMatrix4(Ms[j][i])); }));
+        const centro = caixa.getCenter(V3());
+        res.pecas.forEach((pc, j) => pc.faces.forEach((f, i) => {
+            if (!f.grav) return;
+            const M = Ms[j][i], b = caixaPts(f.pts), c = [(b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2];
+            lista.push({ grav: f.grav, j, i, c, d: [0, 0], pts: f.pts, furos: f.furos, ex: V3(1, 0, 0).transformDirection(M), ey: V3(0, 1, 0).transformDirection(M), ez: V3(0, 0, 1).transformDirection(M), mundo: V3(c[0], c[1], 0).applyMatrix4(M) });
+        }));
+        orientar(lista, centro);
+    }
+    // contorno da face no referencial da própria face (para avisar quando a arte passa da borda)
+    for (const q of lista) q.caixaFace = caixaPts(q.pts.map(p => ap2(tr2(q.A), [p[0] - q.c[0], p[1] - q.c[1]])));
+    return lista;
+}
+function orientar(lista, centro) {
+    const fr = lista.find(q => q.grav === 'frente');
+    const frente = fr ? fr.mundo.clone().sub(centro).setY(0).normalize() : V3(0, 0, 1);
+    for (const q of lista) {
+        const sinal = Math.sign(q.mundo.clone().sub(centro).dot(q.ez)) || -1, nf = q.ez.clone().multiplyScalar(sinal);
+        let U = q.grav === 'tampa' ? frente.clone().negate() : q.grav === 'fundo' ? frente.clone() : V3(0, 1, 0);
+        U.addScaledVector(nf, -U.dot(nf));
+        if (U.length() < 0.2) { U = V3(0, 0, -1).addScaledVector(nf, nf.z); if (U.length() < 0.2) U = V3(1, 0, 0); }
+        U.normalize();
+        const R = U.clone().cross(nf).normalize();
+        const r = [R.dot(q.ex), R.dot(q.ey)], u = [U.dot(q.ex), U.dot(q.ey)], lr = Math.hypot(...r) || 1, lu = Math.hypot(...u) || 1;
+        q.A = [r[0] / lr, u[0] / lu, r[1] / lr, u[1] / lu];
+        q.espelho = sinal < 0;            // o lado de fora é o de baixo da folha desenhada
+    }
+}
+
+// arte (texto ou imagem), gerada em segundo plano e guardada
+const artes = new Map();
+const chaveArte = el => el.tipo === 'texto' ? JSON.stringify([el.texto, el.fonte, el.negrito, el.italico, el.curva]) : JSON.stringify([el.imgVer, el.modoImg, el.limiar, el.inverter]);
+function arteDe(el) {
+    const ch = chaveArte(el), c = artes.get(el.id);
+    if (c && c.chave === ch) return c.arte;
+    const nova = { chave: ch, arte: c ? c.arte : null, erro: null };
+    artes.set(el.id, nova);
+    (el.tipo === 'texto' ? GR.arteTexto({ ...el, tam: REF }) : GR.arteImagem({ ...el, tam: REF })).then(a => {
+        if (artes.get(el.id) !== nova) return;
+        tinta(a); nova.arte = a; nova.erro = a.aviso || null;
+        if (el.ajustar) ajustarTam(el, a);
+        mostrarErroEl(el); montarFolha(); desenhar2D(); cena3d.sujo = true; if (est.vista === '3d') montar3D();
+    }).catch(err => { if (artes.get(el.id) !== nova) return; nova.erro = err.message || String(err); mostrarErroEl(el); });
+    return nova.arte;
+}
+// elemento novo: tamanho que cabe nas faces escolhidas (até 80% da menor)
+function ajustarTam(el, a) {
+    delete el.ajustar;
+    let lim = Infinity;
+    for (const q of quadros) if (el.faces.includes(q.grav)) { const c = q.caixaFace; lim = Math.min(lim, 0.8 * (c.x1 - c.x0) / (a.w / REF), 0.8 * (c.y1 - c.y0) / (a.h / REF)); }
+    if (isFinite(lim) && lim < el.tam) el.tam = Math.max(2, Math.floor(lim * 2) / 2);
+    salvar(); mostrarCamposEl(el);
+}
+// versão da imagem raster para a prévia 3D: marrom com transparência pelo tom
+function tinta(a) {
+    if (!a.raster) return;
+    const cv = document.createElement('canvas'); cv.width = a.raster.width; cv.height = a.raster.height;
+    const cx = cv.getContext('2d'), d = a.raster.getContext('2d').getImageData(0, 0, cv.width, cv.height), o = cx.createImageData(cv.width, cv.height);
+    for (let i = 0; i < d.data.length; i += 4) { o.data[i] = 60; o.data[i + 1] = 35; o.data[i + 2] = 15; o.data[i + 3] = (255 - d.data[i]) * 0.92; }
+    cx.putImageData(o, 0, 0); a.tinta = cv;
+}
+
+// eixo de espelhamento de cada peça (no centro dela) e a folha final para o laser
+function eixoPeca(j) {
+    const pc = res.pecas[j];
+    const b = res.tipo === 'madeira' ? caixaPts(pc.contorno.map(q => [q[0] + pc.desloc[0], q[1] + pc.desloc[1]])) : caixaPts(pc.faces.flatMap(f => f.pts));
+    return { ...b, xm: (b.x0 + b.x1) / 2 };
+}
+function montarFolha() {
+    instancias = []; espelho = new Map(); avisosGrav = [];
+    const els = est.grav.elementos;
+    for (const el of els) for (const g of el.faces) for (const q of quadros) if (q.grav === g && q.espelho && !espelho.has(q.j)) espelho.set(q.j, eixoPeca(q.j));
+    for (const el of els) {
+        const arte = arteDe(el), k = el.tam / REF;
+        for (const g of el.faces) for (const q of quadros) {
+            if (q.grav !== g) continue;
+            const ex = espelho.get(q.j), S = ex ? [-1, 0, 0, 1] : [1, 0, 0, 1];
+            const F = m2(S, q.A), oc = [q.c[0] + q.d[0], q.c[1] + q.d[1]], o0 = ap2(S, oc);
+            const o = ex ? [o0[0] + 2 * ex.xm, o0[1]] : o0;            // origem da face na folha final
+            const L = m2(F, m2(rot2(el.rot), [k, 0, 0, k])), pos = ap2(F, [el.x, el.y]);
+            instancias.push({ el, q, arte, k, F, o, L, t: [o[0] + pos[0], o[1] + pos[1]] });
+            if (arte) {   // passa da borda da face?
+                const R = rot2(el.rot), cf = q.caixaFace;
+                const fora = [[-1, -1], [1, -1], [1, 1], [-1, 1]].some(([a, b]) => { const p = ap2(R, [a * arte.w / 2 * k, b * arte.h / 2 * k]); const x = p[0] + el.x, y = p[1] + el.y; return x < cf.x0 - 0.5 || x > cf.x1 + 0.5 || y < cf.y0 - 0.5 || y > cf.y1 + 0.5; });
+                if (fora) avisosGrav.push(`“${nomeEl(el)}” passa da borda da face ${NOMES_LONGOS[g]}.`);
+            }
+        }
+    }
+    avisosGrav = [...new Set(avisosGrav)];
+    if (!espelho.size) folha = { corte: lin.corte, dobra: lin.dobra };
+    else {
+        const caixas = res.pecas.map((pc, j) => eixoPeca(j));
+        const dono = pl => caixas.findIndex(b => pl[0][0] >= b.x0 - 2 && pl[0][0] <= b.x1 + 2 && pl[0][1] >= b.y0 - 2 && pl[0][1] <= b.y1 + 2);
+        const virar = pl => { const ex = espelho.get(dono(pl)); return ex ? pl.map(q => [2 * ex.xm - q[0], q[1]]) : pl; };
+        folha = { corte: lin.corte.map(virar), dobra: lin.dobra.map(virar) };
+    }
+    const vet = [], img = [], contornoImg = [];
+    for (const it of instancias) {
+        const a = it.arte; if (!a) continue;
+        const leva = p => { const v = ap2(it.L, p); return [v[0] + it.t[0], v[1] + it.t[1]]; };
+        if (a.raster) {
+            const kk = it.k, A = m2(it.L, [1 / kk, 0, 0, 1 / kk]);
+            img.push({ png: a.png, jpeg: a.jpeg, A, t: it.t, w: a.w * kk, h: a.h * kk });
+            for (const p of a.polys) contornoImg.push(p.map(leva));
+        } else for (const p of a.polys) vet.push({ pts: p.map(leva), regra: a.regra });
+    }
+    if (instancias.length) folha.grav = { vet, img, contornoImg };
+    $('#leg-grav').hidden = !instancias.length;
+    mostrarAvisos();
+}
+function mostrarAvisos() { $('#avisos').innerHTML = [...res.avisos, ...avisosGrav].join('<br>'); }
+
+// desenho da arte na prévia 2D (coordenadas da folha final) e das alças do elemento escolhido
+function desenharArte2D(dpr) {
+    const cor = res.tipo === 'madeira' ? 'rgba(58,32,12,.9)' : 'rgba(55,32,14,.88)';
+    for (const it of instancias) {
+        const a = it.arte; if (!a) continue;
+        const L = it.L, s = v2.s;
+        ctx.save();
+        ctx.setTransform(s * L[0], -s * L[2], s * L[1], -s * L[3], v2.ox + s * it.t[0], v2.oy - s * it.t[1]);
+        if (a.raster) { ctx.globalCompositeOperation = 'multiply'; ctx.transform(1, 0, 0, -1, 0, 0); ctx.imageSmoothingEnabled = true; ctx.drawImage(a.raster, -a.w / 2, -a.h / 2, a.w, a.h); }
+        else { ctx.fillStyle = cor; ctx.beginPath(); for (const p of a.polys) { ctx.moveTo(p[0][0], p[0][1]); for (let i = 1; i < p.length; i++) ctx.lineTo(p[i][0], p[i][1]); ctx.closePath(); } ctx.fill(a.regra); }
+        ctx.restore();
+    }
+}
+function alcas(it) {
+    const a = it.arte, w = a.w / 2, h = a.h / 2;
+    const tela = p => { const v = ap2(it.L, p); return [sx(v[0] + it.t[0]), sy(v[1] + it.t[1])]; };
+    const cantos = [[-w, -h], [w, -h], [w, h], [-w, h]].map(tela), topo = tela([0, h]), centro = tela([0, 0]);
+    const dpr = Math.min(2, window.devicePixelRatio || 1), dx = topo[0] - centro[0], dy = topo[1] - centro[1], l = Math.hypot(dx, dy) || 1;
+    return { cantos, girar: [topo[0] + dx / l * 22 * dpr, topo[1] + dy / l * 22 * dpr], topo, escala: cantos[2] };
+}
+function desenharAlcas2D(dpr) {
+    const sel = est.grav.sel;
+    for (const it of instancias) {
+        if (!it.arte || it.el.id !== sel) continue;
+        const h = alcas(it);
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.strokeStyle = '#f0a030'; ctx.lineWidth = 1.5 * dpr; ctx.setLineDash([5 * dpr, 4 * dpr]);
+        ctx.beginPath(); h.cantos.forEach((p, i) => i ? ctx.lineTo(...p) : ctx.moveTo(...p)); ctx.closePath(); ctx.stroke();
+        ctx.setLineDash([]); ctx.beginPath(); ctx.moveTo(...h.topo); ctx.lineTo(...h.girar); ctx.stroke();
+        ctx.fillStyle = '#f0a030';
+        ctx.beginPath(); ctx.arc(...h.girar, 6 * dpr, 0, 7); ctx.fill();
+        ctx.fillRect(h.escala[0] - 6 * dpr, h.escala[1] - 6 * dpr, 12 * dpr, 12 * dpr);
+    }
+}
+// ponto da tela -> referencial da face da instância
+function naFace(it, px, py) {
+    const X = (px - v2.ox) / v2.s, Y = (v2.oy - py) / v2.s;
+    return ap2(tr2(it.F), [X - it.o[0], Y - it.o[1]]);
+}
+function acertar(px, py) {
+    const dpr = Math.min(2, window.devicePixelRatio || 1), perto = (p, r) => Math.hypot(p[0] - px, p[1] - py) <= r * dpr;
+    for (const it of instancias) if (it.arte && it.el.id === est.grav.sel) {
+        const h = alcas(it);
+        if (perto(h.girar, 12)) return { modo: 'girar', it };
+        if (perto(h.escala, 12)) return { modo: 'escala', it };
+    }
+    for (let n = instancias.length - 1; n >= 0; n--) {
+        const it = instancias[n]; if (!it.arte) continue;
+        const f = naFace(it, px, py), l = ap2(rot2(-it.el.rot), [f[0] - it.el.x, f[1] - it.el.y]), m = 2;
+        if (Math.abs(l[0]) <= it.arte.w / 2 * it.k + m && Math.abs(l[1]) <= it.arte.h / 2 * it.k + m) return { modo: 'mover', it };
+    }
+    return null;
+}
+let arrasto = null;
+function comecarArrasto(hit, px, py) {
+    const el = hit.it.el, f = naFace(hit.it, px, py);
+    arrasto = { ...hit, f0: f, x0: el.x, y0: el.y, tam0: el.tam, d0: Math.hypot(f[0] - el.x, f[1] - el.y) || 1 };
+    if (est.grav.sel !== el.id) { est.grav.sel = el.id; montarGrav(); }
+}
+function moverArrasto(px, py, livre) {
+    const el = arrasto.it.el, f = naFace(arrasto.it, px, py);
+    if (arrasto.modo === 'mover') { el.x = Math.round((arrasto.x0 + f[0] - arrasto.f0[0]) * 10) / 10; el.y = Math.round((arrasto.y0 + f[1] - arrasto.f0[1]) * 10) / 10; }
+    else if (arrasto.modo === 'girar') {
+        let g = Math.atan2(f[1] - el.y, f[0] - el.x) * 180 / Math.PI - 90;
+        if (!livre) { const r = Math.round(g / 15) * 15; if (Math.abs(r - g) < 4) g = r; }
+        g = ((g + 540) % 360) - 180; el.rot = Math.round(g * 10) / 10;
+    } else {
+        const d = Math.hypot(f[0] - el.x, f[1] - el.y);
+        el.tam = Math.round(Math.min(400, Math.max(2, arrasto.tam0 * d / arrasto.d0)) * 10) / 10;
+    }
+    montarFolha(); desenhar2D(); mostrarCamposEl(el);
+}
+function acabarArrasto() { arrasto = null; salvar(); cena3d.sujo = true; }
+
+// ------------------------------------------------------------ painel da personalização
+let novoId = Date.now();
+const facesDisponiveis = () => ORDEM_FACE.filter(g => quadros.some(q => q.grav === g));
+const nomeEl = el => el.tipo === 'imagem' ? (el.nome || 'Imagem') : (String(el.texto || '').split('\n')[0] || 'Texto');
+const elSel = () => est.grav.elementos.find(e => e.id === est.grav.sel);
+let fontesLocais = null;                                            // [{familia, estilos}] depois de liberar
+function facePadrao() { const d = facesDisponiveis(); return [d.includes('tampa') ? 'tampa' : d.includes('frente') ? 'frente' : d[0]].filter(Boolean); }
+function tamPadrao(f, frac) { const q = quadros.find(q => q.grav === f); if (!q) return 12; const c = q.caixaFace; return Math.max(3, Math.round(Math.min(c.x1 - c.x0, c.y1 - c.y0) * frac)); }
+function adicionar(el) {
+    const faces = facePadrao();
+    el = { id: 'e' + (novoId++), faces, x: 0, y: 0, rot: 0, ajustar: true, ...el };
+    if (el.tam == null) el.tam = tamPadrao(faces[0], el.tipo === 'imagem' ? 0.5 : 0.22);
+    est.grav.elementos.push(el); est.grav.sel = el.id;
+    montarGrav(); montarFolha(); desenhar2D(); salvar(); cena3d.sujo = true; if (est.vista === '3d') montar3D();
+}
+function mudouEl(refazer) {
+    if (refazer) montarGrav();
+    montarFolha(); desenhar2D(); salvar(); cena3d.sujo = true;
+    if (est.vista === '3d') { clearTimeout(mudouEl.t); mudouEl.t = setTimeout(montar3D, 150); }
+}
+$('#add-texto').onclick = () => adicionar({ tipo: 'texto', texto: 'Seu texto', fonte: 'site:Archivo Black', negrito: false, italico: false, curva: 0 });
+$('#add-frase').onclick = () => { const f = $('#frases'); f.hidden = !f.hidden; };
+$('#frases').innerHTML = GR.FRASES.map(f => `<button>${f}</button>`).join('');
+$('#frases').addEventListener('click', ev => { const b = ev.target.closest('button'); if (!b) return; $('#frases').hidden = true; adicionar({ tipo: 'texto', texto: b.textContent, fonte: 'site:Lobster', negrito: false, italico: false, curva: 0 }); });
+$('#add-img').onclick = () => $('#arq-img').click();
+$('#arq-img').addEventListener('change', async ev => {
+    const a = ev.target.files[0]; ev.target.value = ''; if (!a) return;
+    try { adicionar({ tipo: 'imagem', nome: a.name.replace(/\.[^.]+$/, ''), imagem: await GR.lerImagem(a), imgVer: Date.now(), modoImg: 'raster', limiar: 128, inverter: false }); }
+    catch (e) { $('#nota-grav').textContent = 'Não consegui abrir a imagem: ' + e.message; }
+});
+$('#arq-fonte').addEventListener('change', async ev => {
+    const a = ev.target.files[0]; ev.target.value = ''; const el = elSel(); if (!a) return;
+    try { const ref = await GR.carregarArquivoFonte(a); if (el && el.tipo === 'texto') el.fonte = ref; mudouEl(true); }
+    catch (e) { const s = document.querySelector('.erro-fonte'); if (s) s.textContent = 'Fonte não abriu: ' + e.message; }
+});
+function opcoesFonte(atual) {
+    const op = (v, n) => `<option value="${v.replace(/"/g, '&quot;')}"${v === atual ? ' selected' : ''}>${n}</option>`;
+    let h = `<optgroup label="Fontes do site">${GR.FONTES.map(([n]) => op('site:' + n, n)).join('')}</optgroup>`;
+    const arq = GR.fontesArquivo();
+    if (arq.length) h += `<optgroup label="Carregadas por você">${arq.map(n => op('arquivo:' + n, n)).join('')}</optgroup>`;
+    if (fontesLocais) h += `<optgroup label="Instaladas no computador">${fontesLocais.map(f => { const r = f.estilos.find(s => /^(regular|normal|book|roman)$/i.test(s.estilo)) || f.estilos[0]; return op('local:' + r.ps, f.familia); }).join('')}</optgroup>`;
+    else if (String(atual).startsWith('local:')) h += `<optgroup label="Instalada no computador">${op(atual, atual.slice(6))}</optgroup>`;
+    return h;
+}
+const ICO_X = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>', ICO_DUP = '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>';
+const escapar = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+function campoNum(id, nome, min, max, passo, un, faixa) {
+    return `<div class="campo"><label>${nome}</label><div class="deslizar">${faixa ? `<input id="${id}-r" type="range" min="${faixa[0]}" max="${faixa[1]}" step="${passo}">` : ''}<input id="${id}" type="number" min="${min}" max="${max}" step="${passo}"${faixa ? '' : ' style="width:100%"'}><small>${un}</small></div></div>`;
+}
+function montarGrav() {
+    const box = $('#elementos'), disp = facesDisponiveis();
+    $('#nota-grav').innerHTML = !est.grav.elementos.length ? 'Coloque quantos elementos quiser. Cada um pode ir em uma ou várias faces.'
+        : 'Na prévia 2D: arraste para mover, a bolinha gira (solta de 15 em 15°; segure Shift para girar livre) e o quadradinho muda o tamanho. A gravação sai na camada preta GRAVACAO. Para a arte ficar do lado de fora da caixa, as peças gravadas podem sair espelhadas na folha: corte e grave a folha como está, sem virar, e dobre com o lado gravado para fora.';
+    box.innerHTML = '';
+    for (const el of est.grav.elementos) {
+        const sel = el.id === est.grav.sel, d = document.createElement('div');
+        d.className = 'elem' + (sel ? ' sel' : ''); d.dataset.id = el.id;
+        const mini = el.tipo === 'imagem' ? `<img class="mini" src="${el.imagem}" alt="">` : `<span class="mini">Aa</span>`;
+        d.innerHTML = `<div class="elem-topo">${mini}<b>${escapar(nomeEl(el))}</b><button class="icone" data-acao="dup" title="Duplicar">${ICO_DUP}</button><button class="icone" data-acao="del" title="Remover">${ICO_X}</button></div>`;
+        if (sel) {
+            const c = document.createElement('div'); c.className = 'elem-corpo';
+            let h = '';
+            if (el.tipo === 'texto') {
+                h += `<textarea id="g-texto" rows="2">${escapar(el.texto)}</textarea>`;
+                h += `<div class="campo"><label>Fonte</label><select id="g-fonte">${opcoesFonte(el.fonte)}</select></div>`;
+                h += `<div class="linha"><button class="btn btn-peq btn-contorno" id="g-carregar">Carregar fonte (.ttf/.otf)</button>${GR.temFontesLocais() && !fontesLocais ? '<button class="btn btn-peq btn-contorno" id="g-locais">Usar fontes do computador</button>' : ''}</div>`;
+                if (!GR.temFontesLocais()) h += '<div class="nota">Este navegador não deixa ler as fontes instaladas. Use o Chrome ou o Edge no computador, ou carregue o arquivo da fonte.</div>';
+                h += '<div class="erro-fonte"></div>';
+                h += campoNum('g-tam', 'Tamanho (altura das maiúsculas)', 2, 400, 0.5, 'mm', [2, 120]);
+                h += `<div class="campo"><label>Estilo</label><div class="opcoes"><button id="g-neg" class="estilo-b${el.negrito ? ' ativo' : ''}">N</button><button id="g-ita" class="estilo-i${el.italico ? ' ativo' : ''}">I</button></div></div>`;
+                h += campoNum('g-curva', 'Curvar (para baixo − / para cima +)', -100, 100, 1, '%', [-100, 100]);
+            } else {
+                h += `<div class="campo"><label>Gravar a imagem como</label><div class="opcoes" id="g-modo"><button data-m="raster" class="${el.modoImg === 'raster' ? 'ativo' : ''}">Raster (tons, foto)</button><button data-m="contorno" class="${el.modoImg === 'contorno' ? 'ativo' : ''}">Contorno (vetor)</button></div></div>`;
+                h += campoNum('g-tam', 'Tamanho (altura)', 2, 400, 0.5, 'mm', [2, 200]);
+                if (el.modoImg === 'contorno') h += campoNum('g-limiar', 'Ponto de corte do escuro', 10, 245, 1, '', [10, 245]);
+                h += `<label class="linha" style="font-size:13px"><input type="checkbox" id="g-inv"${el.inverter ? ' checked' : ''}> Inverter (gravar o claro)</label>`;
+            }
+            h += `<div class="campo"><label>Faces (escolha uma ou várias)</label><div class="opcoes" id="g-faces">${ORDEM_FACE.map(g => `<button data-f="${g}" class="${el.faces.includes(g) ? 'ativo' : ''}"${disp.includes(g) ? '' : ' disabled title="Este modelo não tem esta face"'}>${NOMES_FACE[g]}</button>`).join('')}<button data-f="*">Todas</button></div></div>`;
+            h += `<div class="tres"><div class="campo"><label>Posição X</label><div class="deslizar"><input id="g-x" type="number" step="0.5"></div></div><div class="campo"><label>Posição Y</label><div class="deslizar"><input id="g-y" type="number" step="0.5"></div></div><div class="campo"><label>Giro (°)</label><div class="deslizar"><input id="g-rot" type="number" step="1"></div></div></div>`;
+            h += `<div class="linha"><button class="btn btn-peq btn-contorno" id="g-centro">Centralizar na face</button></div>`;
+            h += `<div class="erro-fonte" id="g-erro"></div>`;
+            c.innerHTML = h; d.appendChild(c);
+        }
+        box.appendChild(d);
+    }
+    const el = elSel(); if (!el) return;
+    const liga = (id, f, ev = 'input') => { const n = document.getElementById(id); if (n) n.addEventListener(ev, () => f(n)); };
+    const num = (id, prop, min, max) => {
+        liga(id, n => { const v = Number(n.value); if (!isFinite(v) || n.value === '') return; el[prop] = Math.min(max, Math.max(min, v)); const r = document.getElementById(id + '-r'); if (r) r.value = el[prop]; mudouEl(); }, 'change');
+        liga(id + '-r', n => { el[prop] = Number(n.value); document.getElementById(id).value = n.value; mudouEl(); });
+    };
+    num('g-tam', 'tam', 2, 400); num('g-curva', 'curva', -100, 100); num('g-limiar', 'limiar', 10, 245);
+    num('g-x', 'x', -1000, 1000); num('g-y', 'y', -1000, 1000); num('g-rot', 'rot', -360, 360);
+    liga('g-texto', n => { el.texto = n.value; d0().querySelector('.elem-topo b').textContent = nomeEl(el); mudouEl(); });
+    liga('g-fonte', n => { el.fonte = n.value; mudouEl(); }, 'change');
+    liga('g-neg', () => { el.negrito = !el.negrito; mudouEl(true); }, 'click');
+    liga('g-ita', () => { el.italico = !el.italico; mudouEl(true); }, 'click');
+    liga('g-inv', n => { el.inverter = n.checked; mudouEl(); }, 'change');
+    liga('g-carregar', () => $('#arq-fonte').click(), 'click');
+    liga('g-locais', async () => {
+        try { fontesLocais = await GR.listarFontesLocais(); if (!fontesLocais.length) throw new Error('nenhuma fonte liberada'); montarGrav(); }
+        catch (e) { document.querySelector('.erro-fonte').textContent = 'Não consegui ler as fontes do computador (' + e.message + '). Permita o acesso às fontes ou carregue o arquivo.'; }
+    }, 'click');
+    liga('g-centro', () => { el.x = 0; el.y = 0; mostrarCamposEl(el); mudouEl(); }, 'click');
+    const modo = $('#g-modo'); if (modo) modo.addEventListener('click', ev => { const b = ev.target.closest('button'); if (!b) return; el.modoImg = b.dataset.m; mudouEl(true); });
+    $('#g-faces').addEventListener('click', ev => {
+        const b = ev.target.closest('button'); if (!b || b.disabled) return;
+        const f = b.dataset.f;
+        if (f === '*') el.faces = disp.slice();
+        else if (el.faces.includes(f)) { if (el.faces.length > 1) el.faces = el.faces.filter(x => x !== f); }
+        else el.faces = ORDEM_FACE.filter(g => g === f || el.faces.includes(g));
+        mudouEl(true);
+    });
+    mostrarCamposEl(el); mostrarErroEl(el);
+    function d0() { return box.querySelector(`.elem[data-id="${el.id}"]`); }
+}
+function mostrarCamposEl(el) {
+    if (el.id !== est.grav.sel) return;
+    const pon = (id, v) => { const n = document.getElementById(id); if (n && document.activeElement !== n) n.value = v; };
+    pon('g-x', el.x); pon('g-y', el.y); pon('g-rot', el.rot); pon('g-tam', el.tam); pon('g-tam-r', el.tam);
+    if (el.tipo === 'texto') { pon('g-curva', el.curva || 0); pon('g-curva-r', el.curva || 0); }
+    else { pon('g-limiar', el.limiar); pon('g-limiar-r', el.limiar); }
+}
+function mostrarErroEl(el) {
+    const c = artes.get(el.id), n = document.getElementById('g-erro');
+    if (n && el.id === est.grav.sel) n.textContent = c && c.erro ? c.erro : '';
+}
+$('#elementos').addEventListener('click', ev => {
+    const card = ev.target.closest('.elem'); if (!card) return;
+    const id = card.dataset.id, acao = ev.target.closest('[data-acao]');
+    const lista = est.grav.elementos, i = lista.findIndex(e => e.id === id);
+    if (acao && acao.dataset.acao === 'del') { lista.splice(i, 1); artes.delete(id); if (est.grav.sel === id) est.grav.sel = null; mudouEl(true); return; }
+    if (acao && acao.dataset.acao === 'dup') { const c = { ...JSON.parse(JSON.stringify(lista[i])), id: 'e' + (novoId++) }; c.x += 5; c.y -= 5; lista.splice(i + 1, 0, c); est.grav.sel = c.id; mudouEl(true); return; }
+    if (ev.target.closest('.elem-topo')) { est.grav.sel = est.grav.sel === id ? null : id; montarGrav(); desenhar2D(); salvar(); }
+});
+
+// prévia 3D: a arte vai como uma película por fora de cada face
+function gravar3D() {
+    if (!instancias.some(it => it.arte)) return;
+    if (res.tipo === 'papel' && res.pecas[0].travesseiro) return;
+    for (const o of objetos) {
+        if (!o.pc) continue;
+        const j = res.pecas.indexOf(o.pc), i = o.i == null ? -1 : o.i;
+        const q = quadros.find(q => q.j === j && q.i === i); if (!q) continue;
+        const its = instancias.filter(it => it.q === q && it.arte); if (!its.length) continue;
+        const pts = q.pts, furos = res.tipo === 'madeira' ? o.pc.furos : (q.furos || []);
+        const b = caixaPts(pts), W = Math.max(1, b.x1 - b.x0), H = Math.max(1, b.y1 - b.y0), k = Math.min(8, 2048 / Math.max(W, H));
+        const cv = document.createElement('canvas'); cv.width = Math.ceil(W * k); cv.height = Math.ceil(H * k);
+        const cx = cv.getContext('2d');
+        for (const it of its) {
+            const a = it.arte, L = m2(q.A, m2(rot2(it.el.rot), [it.k, 0, 0, it.k])), p = ap2(q.A, [it.el.x, it.el.y]), t = [q.c[0] + p[0], q.c[1] + p[1]];
+            cx.setTransform(k * L[0], -k * L[2], k * L[1], -k * L[3], k * (t[0] - b.x0), k * (b.y1 - t[1]));
+            if (a.raster) { cx.transform(1, 0, 0, -1, 0, 0); cx.drawImage(a.tinta, -a.w / 2, -a.h / 2, a.w, a.h); }
+            else { cx.fillStyle = 'rgba(60,35,15,.92)'; cx.beginPath(); for (const pl of a.polys) { cx.moveTo(pl[0][0], pl[0][1]); for (let n = 1; n < pl.length; n++) cx.lineTo(pl[n][0], pl[n][1]); cx.closePath(); } cx.fill(a.regra); }
+        }
+        const tex = new THREE.CanvasTexture(cv);
+        tex.colorSpace = THREE.SRGBColorSpace; tex.repeat.set(1 / W, 1 / H); tex.offset.set(-b.x0 / W, -b.y0 / H); tex.anisotropy = 4;
+        const m = new THREE.Mesh(new THREE.ShapeGeometry(forma(pts, furos)), new THREE.MeshStandardMaterial({ map: tex, transparent: true, depthWrite: false, roughness: 0.9, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+        m.userData.grav = true;
+        const e = res.tipo === 'madeira' ? res.p.e : 0;
+        m.position.z = q.espelho ? -0.15 : e + 0.15;
+        o.obj.add(m);
+    }
+}
+
 
 montarPainel();
 regenerar();
 mostrarVista();
-window.__laser = { est, get res() { return res; }, get lin() { return lin; }, EX };
+window.__laser = { est, get res() { return res; }, get lin() { return lin; }, get folha() { return folha; }, get quadros() { return quadros; }, get instancias() { return instancias; }, v2, EX, GR };

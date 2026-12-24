@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#232428">
 <title>Corte e Gravação a Laser · Ferramentas para Criação 3D</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%2300ae42'/><text x='16' y='22' font-size='14' font-family='Arial Black,Arial' font-weight='900' text-anchor='middle' fill='white'>3D</text></svg>">
-<link rel="stylesheet" href="estilo.css?v=5">
+<link rel="stylesheet" href="estilo.css?v=6">
 <script type="importmap">{ "imports": { "three": "../letras/vendor/three.module.js" } }</script>
 </head>
 <body>
@@ -64,6 +64,19 @@
       <div class="grupo-titulo">Medidas internas</div>
       <div id="medidas"></div>
     </div>
+    <div class="grupo" id="grupo-grav">
+      <div class="grupo-titulo">Personalizar (gravação a laser)</div>
+      <div class="add-grav">
+        <button id="add-img" class="btn">+ Adicionar logo/imagem</button>
+        <button id="add-texto" class="btn">+ Adicionar texto</button>
+        <button id="add-frase" class="btn">+ Adicionar frase pronta</button>
+      </div>
+      <input id="arq-img" type="file" accept="image/*" hidden>
+      <input id="arq-fonte" type="file" accept=".ttf,.otf" hidden>
+      <div id="frases" class="frases" hidden></div>
+      <div id="elementos" class="elementos"></div>
+      <div class="nota" id="nota-grav"></div>
+    </div>
     <div class="grupo" id="grupo-linhas">
       <div class="grupo-titulo">Linha de dobra</div>
       <div class="opcoes" id="dobra">
@@ -79,7 +92,7 @@
     </div>
     <div class="grupo">
       <div class="grupo-titulo">Resumo</div>
-      <div class="legenda"><span><i style="border-color:#e53935"></i>Corte</span><span id="leg-dobra"><i style="border-color:#1e88e5;border-top-style:dashed"></i>Dobra</span></div>
+      <div class="legenda"><span><i style="border-color:#e53935"></i>Corte</span><span id="leg-dobra"><i style="border-color:#1e88e5;border-top-style:dashed"></i>Dobra</span><span id="leg-grav" hidden><i style="border-color:#111;background:#111"></i>Gravação</span></div>
       <div id="resumo" class="info" style="margin-top:8px"></div>
       <div id="avisos" class="avisos"></div>
       <ul id="notas" class="lista-notas"></ul>
@@ -91,6 +104,6 @@
   window.addEventListener('error', function (e) { var d = document.getElementById('erro'); d.hidden = false; d.textContent = 'Erro: ' + e.message; });
   window.addEventListener('unhandledrejection', function (e) { var d = document.getElementById('erro'); d.hidden = false; d.textContent = 'Erro: ' + (e.reason && e.reason.message || e.reason); });
 </script>
-<script type="module" src="app.js?v=5"></script>
+<script type="module" src="app.js?v=6"></script>
 </body>
 </html>
