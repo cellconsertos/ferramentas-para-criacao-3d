@@ -1,8 +1,8 @@
 // app.js - área Corte e Gravação a Laser: gerador de caixas
 import * as THREE from 'three';
 import { OrbitControls } from '../letras/vendor/OrbitControls.js';
-import { MODELOS, LIMITES, gerar, linhasFinais, fmt } from './caixas.js?v=3';
-import * as EX from './exportar.js?v=3';
+import { MODELOS, LIMITES, gerar, linhasFinais, fmt } from './caixas.js?v=5';
+import * as EX from './exportar.js?v=5';
 
 const $ = s => document.querySelector(s);
 const CHAVE = 'laser-caixas-v1';
@@ -27,7 +27,7 @@ const ESPESSURAS = {
 // ------------------------------------------------------------ estado (fica salvo no aparelho)
 const est = {
     material: 'papel', modelo: 'presente', vista: '2d', esp: { papel: 0.45, madeira: 3 }, dente: 10, kerf: 0.1,
-    dobra: 'pontilhada', pontTraco: 2, pontEspaco: 2, perfTraco: 4, perfEspaco: 1.5, medidas: {}, montagem: 1, aberta: true
+    dobra: 'pontilhada', pontTraco: 2, pontEspaco: 2, perfTraco: 4, perfEspaco: 1.5, medidas: {}, montagem: 1, aberta: false
 };
 try { Object.assign(est, JSON.parse(localStorage.getItem(CHAVE) || '{}')); } catch (e) {}
 for (const m of MODELOS) { est.medidas[m.id] = est.medidas[m.id] || {}; for (const [id, , pad] of m.campos) if (est.medidas[m.id][id] == null) est.medidas[m.id][id] = pad; }
@@ -209,7 +209,9 @@ tela2.addEventListener('dblclick', () => { v2.manual = false; ajustar2D(); desen
 
 // ------------------------------------------------------------ prévia 3D
 const cena3d = { pronto: false, sujo: true };
-let render, cena, cam, ctrl, grupo, grade, objetos = [];
+let render, cena, cam, ctrl, grupo, grupoCotas, grade, objetos = [];
+let abert = est.aberta ? 1 : 0, ultimo = 0;          // abertura da tampa (0 fechada, 1 aberta), animada
+const cotas = [];                                    // rótulos das medidas: { el, p: Vector3 }
 function iniciar3D() {
     const tela = $('#tela3d');
     render = new THREE.WebGLRenderer({ antialias: true });
@@ -222,10 +224,18 @@ function iniciar3D() {
     cam = new THREE.PerspectiveCamera(38, 1, 1, 20000);
     ctrl = new OrbitControls(cam, render.domElement); ctrl.enableDamping = true;
     grupo = new THREE.Group(); cena.add(grupo);
+    grupoCotas = new THREE.Group(); cena.add(grupoCotas);
     const tam = () => { const w = tela.clientWidth, h = tela.clientHeight; if (!w || !h) return; render.setSize(w, h, false); cam.aspect = w / h; cam.updateProjectionMatrix(); };
     new ResizeObserver(tam).observe(tela); tam();
-    const laco = () => { requestAnimationFrame(laco); if (est.vista !== '3d') return; ctrl.update(); render.render(cena, cam); };
-    laco();
+    const laco = agora => {
+        requestAnimationFrame(laco);
+        const dt = Math.min(0.1, (agora - (ultimo || agora)) / 1000); ultimo = agora;
+        if (est.vista !== '3d') return;
+        const alvo = est.aberta ? 1 : 0;
+        if (abert !== alvo) { const passo = dt / 0.7; abert = Math.abs(alvo - abert) <= passo ? alvo : abert + Math.sign(alvo - abert) * passo; posicionar3D(); }
+        ctrl.update(); render.render(cena, cam); moverCotas();
+    };
+    requestAnimationFrame(laco);
     cena3d.pronto = true;
 }
 const R0 = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
@@ -249,7 +259,11 @@ function contornoLinhas(pls, cor) {
 function limpar3D() {
     for (const o of objetos) { o.obj.traverse(x => { if (x.geometry) x.geometry.dispose(); if (x.material) x.material.dispose(); }); grupo.remove(o.obj); }
     objetos = [];
+    while (grupoCotas.children.length) { const c = grupoCotas.children.pop(); c.geometry.dispose(); c.material.dispose(); }
+    for (const c of cotas) c.el.remove();
+    cotas.length = 0;
 }
+const temAbrir = () => res.tipo === 'madeira' ? res.pecas.some(p => p.tampa) : res.pecas.some(p => p.colocar.abrir || p.faces.some(f => f.angAberta != null));
 function montar3D() {
     if (!cena3d.pronto) iniciar3D();
     if (!cena3d.sujo) return;
@@ -257,12 +271,10 @@ function montar3D() {
     limpar3D();
     const mad = res.tipo === 'madeira';
     const trav = !mad && res.pecas[0].travesseiro;
-    const temTampa = mad ? res.pecas.some(p => p.tampa) : ['presente', 'bombom', 'acoplada', 'trava', 'correio'].includes(res.modelo);
-    $('#montagem').hidden = !!trav && !temTampa;
+    $('#montagem').hidden = false;
     $('#montagem-nome').parentElement.hidden = !!trav;
     $('#montagem-nome').textContent = mad ? 'Montar' : 'Dobrar';
-    $('#aberta-caixa').hidden = !temTampa;
-    $('#montagem-nota').textContent = '';
+    $('#abrir').hidden = !temAbrir();
     if (trav) {
         const m = malhaTravesseiro(trav);
         grupo.add(m); objetos.push({ obj: m });
@@ -283,17 +295,19 @@ function montar3D() {
             grupo.add(o); objetos.push({ obj: o, pc, i });
         });
     }
+    transparencia();
+    montarCotas();
     posicionar3D();
     if (trocouModelo || !cena3d.enquadrado) enquadrar();
 }
-function matrizesPeca(pc, t) {
+function matrizesPeca(pc, t, a) {
     const M = [];
     pc.faces.forEach((f, i) => {
         if (f.pai < 0) {
             const c = centro2(pc.faces[0].pts), c3 = new THREE.Vector3(c[0], c[1], 0);
             const q = new THREE.Quaternion().slerpQuaternions(R0, ROT[pc.colocar.modo], t);
             const p1 = new THREE.Vector3(...pc.colocar.pos);
-            if (est.aberta && pc.colocar.abrir) p1.add(new THREE.Vector3(...pc.colocar.abrir));
+            if (pc.colocar.abrir) p1.add(new THREE.Vector3(...pc.colocar.abrir).multiplyScalar(a));
             const p = c3.clone().applyQuaternion(R0).lerp(p1, t);
             M[i] = new THREE.Matrix4().compose(p, q, new THREE.Vector3(1, 1, 1)).multiply(new THREE.Matrix4().makeTranslation(-c[0], -c[1], 0));
             return;
@@ -301,17 +315,15 @@ function matrizesPeca(pc, t) {
         const [A, B] = f.eixo, c = centro2(f.pts);
         let ax = [B[0] - A[0], B[1] - A[1]];
         if (ax[0] * (c[1] - A[1]) - ax[1] * (c[0] - A[0]) < 0) ax = [-ax[0], -ax[1]];
-        const ang = (est.aberta && f.angAberta != null ? Math.min(f.ang, f.angAberta) : f.ang) * t * Math.PI / 180;
+        const base = f.angAberta != null ? f.ang + (f.angAberta - f.ang) * a : f.ang;
         const R = new THREE.Matrix4().makeTranslation(A[0], A[1], 0)
-            .multiply(new THREE.Matrix4().makeRotationAxis(new THREE.Vector3(ax[0], ax[1], 0).normalize(), ang))
+            .multiply(new THREE.Matrix4().makeRotationAxis(new THREE.Vector3(ax[0], ax[1], 0).normalize(), base * t * Math.PI / 180))
             .multiply(new THREE.Matrix4().makeTranslation(-A[0], -A[1], 0));
         M[i] = M[f.pai].clone().multiply(R);
     });
     return M;
 }
-function posicionar3D() {
-    if (!objetos.length || !objetos[0].pc) { recentralizar(); return; }
-    const t = est.montagem;
+function aplicar(t, a) {
     if (res.tipo === 'madeira') {
         const e = res.p.e, Lo = res.p.L + 2 * e, Wo = res.p.W + 2 * e, Ho = res.p.H + e;
         const meio = new THREE.Vector3(Lo / 2, Ho / 2, Wo / 2), maior = Math.max(Lo, Wo, Ho);
@@ -323,29 +335,115 @@ function posicionar3D() {
             const cm = new THREE.Vector3(c[0], c[1], e / 2).applyMatrix4(M);
             const dir = pc.tampa ? new THREE.Vector3(0, 1, 0) : cm.sub(meio).normalize();
             const des = dir.multiplyScalar((1 - t) * maior * 0.6);
-            if (pc.tampa && est.aberta) des.y += Ho * 0.7;
+            if (pc.tampa) des.y += Ho * 0.7 * a;
             o.obj.matrix.copy(new THREE.Matrix4().makeTranslation(des.x, des.y, des.z).multiply(M));
         }
     } else {
         const cache = new Map();
         for (const o of objetos) {
-            if (!cache.has(o.pc)) cache.set(o.pc, matrizesPeca(o.pc, t));
+            if (!cache.has(o.pc)) cache.set(o.pc, matrizesPeca(o.pc, t, a));
             o.obj.matrix.copy(cache.get(o.pc)[o.i]);
         }
     }
-    recentralizar();
 }
-function recentralizar() {
+// o centro é medido com a tampa fechada, para a caixa não "andar" quando a tampa abre
+function posicionar3D() {
+    if (!objetos.length) return;
+    const t = est.montagem;
+    if (objetos[0].pc) aplicar(t, 0);
     grupo.position.set(0, 0, 0); grupo.updateMatrixWorld(true);
     const b = new THREE.Box3().setFromObject(grupo);
-    if (b.isEmpty()) return;
-    const c = b.getCenter(new THREE.Vector3());
-    grupo.position.set(-c.x, -b.min.y, -c.z); grupo.updateMatrixWorld(true);
+    if (objetos[0].pc && abert) { aplicar(t, abert); grupo.updateMatrixWorld(true); }
+    if (!b.isEmpty()) { const c = b.getCenter(new THREE.Vector3()); grupo.position.set(-c.x, -b.min.y, -c.z); grupo.updateMatrixWorld(true); }
+    grupoCotas.position.copy(grupo.position);
+    const ver = est.cotas && (t >= 0.98 || !objetos[0].pc);
+    grupoCotas.visible = ver;
+    for (const c of cotas) c.el.hidden = !ver;
+}
+// caixa do corpo montado (sem a alça), nas coordenadas do grupo antes de centralizar
+function caixaCorpo() {
+    const p = res.p;
+    if (res.tipo === 'madeira') return new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(p.L + 2 * p.e, p.H + p.e, p.W + 2 * p.e));
+    if (!objetos[0].pc) { const g = objetos[0].obj.geometry; g.computeBoundingBox(); return g.boundingBox.clone(); }
+    const b = new THREE.Box3(), M = matrizesPeca(res.pecas[0], 1, 0), v = new THREE.Vector3();
+    res.pecas[0].faces.forEach((f, i) => { if (!f.fora) for (const q of f.pts) b.expandByPoint(v.set(q[0], q[1], 0).applyMatrix4(M[i])); });
+    return b;
+}
+function volumeInterno() {
+    const p = res.p, trav = res.tipo === 'papel' && res.pecas[0].travesseiro;
+    if (trav) {   // integral da espessura da malha do travesseiro
+        const n = 120; let s = 0;
+        for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+            const u = -1 + 2 * (i + 0.5) / n, v = -1 + 2 * (j + 0.5) / n, k = 1 - u * u;
+            s += trav.H * k * Math.sqrt(Math.max(0, 1 - Math.pow(Math.abs(v), 6))) * (trav.W / 2) * (trav.L / 2 - trav.s * 0.9 * k);
+        }
+        return { v: s * 4 / (n * n), aprox: true };
+    }
+    if (res.modelo === 'piramide') return { v: p.L * p.W * p.H / 3 };
+    return { v: p.L * p.W * p.H };
+}
+function textoVolume(v) {
+    const cm3 = v / 1000, l = cm3 / 1000;
+    const n = x => x.toLocaleString('pt-BR', { maximumFractionDigits: x < 10 ? 2 : x < 100 ? 1 : 0 });
+    return l >= 1 ? `${n(l)} litros (${n(cm3)} cm³)` : `${n(cm3)} cm³ (${n(l)} L)`;
+}
+function montarCotas() {
+    const b = caixaCorpo(), tam = b.getSize(new THREE.Vector3()), m = Math.max(tam.x, tam.y, tam.z) * 0.09, tk = m * 0.35;
+    const modelo = MODELOS.find(x => x.id === res.modelo), nome = id => modelo.campos.find(c => c[0] === id)[1];
+    const trav = res.tipo === 'papel' && res.pecas[0].travesseiro;
+    const [x0, y0, z0, x1, y1, z1] = [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z];
+    const v = [], seg = (a, c) => v.push(...a, ...c);
+    // ao longo de X (frente, embaixo)
+    const zf = z1 + m;
+    seg([x0, y0, zf], [x1, y0, zf]); seg([x0, y0, z1], [x0, y0, zf + tk]); seg([x1, y0, z1], [x1, y0, zf + tk]);
+    // ao longo de Z (lado direito, embaixo)
+    const xd = x1 + m;
+    seg([xd, y0, z0], [xd, y0, z1]); seg([x1, y0, z0], [xd + tk, y0, z0]); seg([x1, y0, z1], [xd + tk, y0, z1]);
+    // altura (canto da frente, à esquerda)
+    const xe = x0 - m;
+    seg([xe, y0, z1], [xe, y1, z1]); seg([x0, y0, z1], [xe - tk, y0, z1]); seg([x0, y1, z1], [xe - tk, y1, z1]);
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
+    const linhas = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0xffd54a, depthTest: false, transparent: true }));
+    linhas.renderOrder = 10; grupoCotas.add(linhas);
+    const p = res.p;
+    const rot = trav ? [[nome('W'), p.W], [nome('L'), p.L], [nome('H'), trav.H]] : [[nome('L'), p.L], [nome('W'), p.W], [nome('H'), p.H]];
+    const pos = [[(x0 + x1) / 2, y0, zf], [xd, y0, (z0 + z1) / 2], [xe, (y0 + y1) / 2, z1]];
+    rot.forEach(([n, val], i) => {
+        const el = document.createElement('div'); el.className = 'cota';
+        el.innerHTML = `${n} <b>${fmt(val)} mm</b>`;
+        $('#cotas3d').appendChild(el);
+        cotas.push({ el, p: new THREE.Vector3(...pos[i]) });
+    });
+    const vol = volumeInterno();
+    const ext = trav ? null : `Externa: ${fmt(tam.x)} × ${fmt(tam.z)} × ${fmt(tam.y)} mm`;
+    $('#info3d').innerHTML = `Volume interno${vol.aprox ? ' (aprox.)' : ''}: <b>${textoVolume(vol.v)}</b>${ext ? '<br>' + ext : ''}`;
+}
+function moverCotas() {
+    if (!cotas.length || !grupoCotas.visible) return;
+    const w = render.domElement.clientWidth, h = render.domElement.clientHeight, v = new THREE.Vector3();
+    for (const c of cotas) {
+        v.copy(c.p).add(grupoCotas.position).project(cam);
+        const fora = v.z > 1 || v.z < -1;
+        c.el.style.display = fora ? 'none' : '';
+        // o rótulo não sai da tela
+        const lw = c.el.offsetWidth / 2 + 4, lh = c.el.offsetHeight / 2 + 4;
+        c.el.style.left = Math.min(w - lw, Math.max(lw, (v.x + 1) / 2 * w)) + 'px';
+        c.el.style.top = Math.min(h - lh, Math.max(lh, (1 - v.y) / 2 * h)) + 'px';
+    }
+}
+function transparencia() {
+    const tr = !!est.transparente;
+    grupo.traverse(o => {
+        if (!o.isMesh) return;
+        o.material.transparent = tr; o.material.opacity = tr ? 0.32 : 1; o.material.depthWrite = !tr; o.material.needsUpdate = true;
+    });
 }
 function enquadrar() {
     const b = new THREE.Box3().setFromObject(grupo), tam = b.getSize(new THREE.Vector3()), r = Math.max(tam.x, tam.y, tam.z, 20);
-    cam.position.set(r * 1.55, r * 1.25, r * 2.0);
-    ctrl.target.set(0, tam.y / 2, 0); ctrl.update();
+    // tela estreita (celular em pé): afasta a câmera e sobe a caixa, para caber acima da barra de controles
+    const estreita = cam.aspect < 1, k = estreita ? 1.25 / cam.aspect : 1;
+    cam.position.set(r * 1.55 * k, r * 1.25 * k, r * 2.0 * k);
+    ctrl.target.set(0, estreita ? tam.y * 0.15 : tam.y / 2, 0); ctrl.update();
     if (grade) { cena.remove(grade); grade.geometry.dispose(); }
     const g = Math.ceil(r * 2.5 / 100) * 100;
     grade = new THREE.GridHelper(g, g / 10, 0x2f6b45, 0x2a2c31); cena.add(grade);
@@ -372,8 +470,14 @@ function malhaTravesseiro({ W, H, L, s }) {
 }
 $('#dobrar').value = est.montagem;
 $('#dobrar').addEventListener('input', e => { est.montagem = Number(e.target.value); if (cena3d.pronto) posicionar3D(); salvar(); });
-$('#aberta').checked = est.aberta;
-$('#aberta').addEventListener('change', e => { est.aberta = e.target.checked; if (cena3d.pronto) posicionar3D(); salvar(); });
+const textoAbrir = () => { $('#abrir').textContent = est.aberta ? 'Fechar tampa' : 'Abrir tampa'; };
+textoAbrir();
+$('#abrir').addEventListener('click', () => { est.aberta = !est.aberta; textoAbrir(); salvar(); });
+if (est.cotas == null) est.cotas = true;
+$('#cotas').checked = est.cotas;
+$('#cotas').addEventListener('change', e => { est.cotas = e.target.checked; if (cena3d.pronto) posicionar3D(); salvar(); });
+$('#transparente').checked = !!est.transparente;
+$('#transparente').addEventListener('change', e => { est.transparente = e.target.checked; if (cena3d.pronto) transparencia(); salvar(); });
 
 // ------------------------------------------------------------ vistas e arquivos
 function mostrarVista() {
@@ -381,6 +485,7 @@ function mostrarVista() {
     const v3 = est.vista === '3d';
     $('#tela2d').hidden = v3; $('#tela3d').hidden = !v3; $('#ajustar').hidden = false;
     $('#montagem').hidden = !v3;
+    $('#info3d').hidden = !v3; $('#cotas3d').hidden = !v3;
     if (v3) montar3D(); else { tamanho2D(); }
 }
 $('#vistas').addEventListener('click', ev => { const b = ev.target.closest('button'); if (!b) return; est.vista = b.dataset.vista; salvar(); mostrarVista(); });

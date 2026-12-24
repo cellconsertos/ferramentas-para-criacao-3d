@@ -102,3 +102,19 @@ button, input, select { font: inherit; color: inherit; }
   .acoes { margin-left: auto; }
   .acoes .btn { padding: 0 10px; }
 }
+/* medidas na prévia 3D */
+.info3d { top: 44px; }
+.info3d[hidden], .cotas3d[hidden] { display: none; }
+.cotas3d { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.cota { position: absolute; transform: translate(-50%, -50%); background: rgba(22,23,26,.82); border: 1px solid #ffd54a; color: #ffe28a; font-size: 12px; padding: 2px 7px; border-radius: 6px; white-space: nowrap; }
+.cota b { color: #fff; }
+.cota[hidden] { display: none; }
+.montagem label { white-space: nowrap; }
+.montagem .btn[hidden] { display: none; }
+@media (max-width: 860px) {
+  .montagem { gap: 4px 10px; padding: 4px 8px; font-size: 12px; max-width: calc(100% - 90px); }
+  .montagem input[type=range] { width: 100px; }
+  .montagem .btn-peq { height: 28px; font-size: 12px; }
+  .info3d { font-size: 11px; }
+  .cota { font-size: 11px; padding: 1px 5px; }
+}

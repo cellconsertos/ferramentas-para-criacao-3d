@@ -117,14 +117,15 @@ function tubo(P, Lp, Wp, Hp, g, furosFrente = []) {
 function fechoLingueta(P, T, i, emCima, Wp, Hp, e = 0) {
     const y = emCima ? Hp : 0, n = emCima ? [0, 1] : [0, -1];
     const x0 = T.X[i], x1 = T.X[i + 1];
-    const tampa = face(P, emCima ? rect(x0, Hp, x1 - x0, Wp) : rect(x0, -Wp, x1 - x0, Wp), T.f[i], [[x0, y], [x1, y]], 90);
+    const ab = v => emCima ? { angAberta: v } : {};
+    const tampa = face(P, emCima ? rect(x0, Hp, x1 - x0, Wp) : rect(x0, -Wp, x1 - x0, Wp), T.f[i], [[x0, y], [x1, y]], 90, [], ab(-15));
     const yy = emCima ? Hp + Wp : -Wp;
     const gr = e >= ONDULADO;
     const lg = lingueta([x0, yy], [x1, yy], n, gr ? clamp(Wp * 0.4, 15, 35) : clamp(Wp * 0.4, 10, 20), gr ? e + 1 : 1.2);
-    face(P, lg, tampa, [lg[0], lg[1]], 92);
+    face(P, lg, tampa, [lg[0], lg[1]], 92, [], ab(40));
     for (const k of [1, 3]) {
         const a = T.X[k], b = T.X[k + 1], dd = Wp * 0.45;
-        face(P, trap([a, y], [b, y], n, dd, dd * 0.45, dd * 0.45), T.f[k], [[a, y], [b, y]], 93);
+        face(P, trap([a, y], [b, y], n, dd, dd * 0.45, dd * 0.45), T.f[k], [[a, y], [b, y]], 93, [], ab(0));
     }
 }
 
@@ -173,13 +174,13 @@ function papel(modelo, p, avisos, notas) {
             const lw = Math.min(Lp * 0.55, 95), lh = Math.min(24, hh * 0.42);
             for (const i of [0, 2]) {
                 const x0 = T.X[i], x1 = T.X[i + 1];
-                const teto = face(P, rect(x0, Hp, x1 - x0, rh), T.f[i], [[x0, Hp], [x1, Hp]], 90);
+                const teto = face(P, rect(x0, Hp, x1 - x0, rh), T.f[i], [[x0, Hp], [x1, Hp]], 90, [], { angAberta: 0 });
                 const furo = rasgo((x0 + x1) / 2, Hp + rh + hh * 0.55, lw, lh);
-                face(P, rect(x0, Hp + rh, x1 - x0, hh), teto, [[x0, Hp + rh], [x1, Hp + rh]], -90, [furo]);
+                face(P, rect(x0, Hp + rh, x1 - x0, hh), teto, [[x0, Hp + rh], [x1, Hp + rh]], -90, [furo], { angAberta: 0, fora: true });
             }
             for (const k of [1, 3]) {
                 const a = T.X[k], b = T.X[k + 1], dd = Wp * 0.45;
-                face(P, trap([a, Hp], [b, Hp], [0, 1], dd, dd * 0.4, dd * 0.4), T.f[k], [[a, Hp], [b, Hp]], 93);
+                face(P, trap([a, Hp], [b, Hp], [0, 1], dd, dd * 0.4, dd * 0.4), T.f[k], [[a, Hp], [b, Hp]], 93, [], { angAberta: 0 });
             }
             if (hh < lh + 14) avisos.push('Alça baixa: aumente a altura da alça para o furo ficar firme.');
             notas.push('Cole as duas faces da alça uma na outra.');
