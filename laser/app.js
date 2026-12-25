@@ -1,9 +1,9 @@
 // app.js - área Corte e Gravação a Laser: gerador de caixas
 import * as THREE from 'three';
 import { OrbitControls } from '../letras/vendor/OrbitControls.js';
-import { MODELOS, LIMITES, gerar, linhasFinais, fmt, folgaAuto } from './caixas.js?v=7';
-import * as EX from './exportar.js?v=7';
-import * as GR from './gravacao.js?v=7';
+import { MODELOS, LIMITES, gerar, linhasFinais, fmt, folgaAuto } from './caixas.js?v=8';
+import * as EX from './exportar.js?v=8';
+import * as GR from './gravacao.js?v=8';
 
 const $ = s => document.querySelector(s);
 const CHAVE = 'laser-caixas-v1';
