@@ -1,9 +1,9 @@
 // app.js - área Corte e Gravação a Laser: gerador de caixas
 import * as THREE from 'three';
 import { OrbitControls } from '../letras/vendor/OrbitControls.js';
-import { MODELOS, LIMITES, gerar, linhasFinais, fmt } from './caixas.js?v=6';
-import * as EX from './exportar.js?v=6';
-import * as GR from './gravacao.js?v=6';
+import { MODELOS, LIMITES, gerar, linhasFinais, fmt, folgaAuto } from './caixas.js?v=7';
+import * as EX from './exportar.js?v=7';
+import * as GR from './gravacao.js?v=7';
 
 const $ = s => document.querySelector(s);
 const CHAVE = 'laser-caixas-v1';
@@ -27,7 +27,7 @@ const ESPESSURAS = {
 
 // ------------------------------------------------------------ estado (fica salvo no aparelho)
 const est = {
-    material: 'papel', modelo: 'presente', vista: '2d', esp: { papel: 0.45, madeira: 3 }, dente: 10, kerf: 0.1,
+    material: 'papel', modelo: 'presente', vista: '2d', esp: { papel: 0.45, madeira: 3 }, manual: false, folga: null, dente: 10, kerf: 0.1,
     dobra: 'pontilhada', pontTraco: 2, pontEspaco: 2, perfTraco: 4, perfEspaco: 1.5, medidas: {}, montagem: 1, aberta: false,
     grav: { elementos: [], sel: null }
 };
@@ -50,15 +50,29 @@ function deslizar(range, num, get, set) {
     mostra();
     return mostra;
 }
-const mostraEsp = deslizar($('#espessura'), $('#espessura-n'), () => est.esp[est.material], v => { est.esp[est.material] = v; marcarEsp(); });
+const mostraEsp = deslizar($('#espessura'), $('#espessura-n'), () => est.esp[est.material], v => { est.esp[est.material] = v; marcarEsp(); mostraFolga(); });
 deslizar($('#dente'), $('#dente-n'), () => est.dente, v => est.dente = v);
 deslizar($('#kerf'), $('#kerf-n'), () => est.kerf, v => est.kerf = v);
 
-function marcarEsp() { [...$('#espessuras').children].forEach(b => b.classList.toggle('ativo', Number(b.dataset.v) === est.esp[est.material])); }
+// papelão manual: espessura medida na chapa e folga do encaixe escolhida pela pessoa (null = automática)
+const ehManual = () => est.manual && est.material === 'papel';
+function mostraFolga() { $('#folga').value = $('#folga-n').value = est.folga ?? folgaAuto(est.esp.papel); }
+deslizar($('#folga'), $('#folga-n'), () => est.folga ?? folgaAuto(est.esp.papel), v => est.folga = v);
+$('#folga-auto').onclick = () => { est.folga = null; mostraFolga(); atualizar(); };
+function marcarEsp() {
+    const m = ehManual();
+    [...$('#espessuras').children].forEach(b => b.classList.toggle('ativo', b.dataset.v === 'manual' ? m : !m && Number(b.dataset.v) === est.esp[est.material]));
+    $('#campo-folga').hidden = $('#nota-manual').hidden = !m;
+}
 function montarEspessuras() {
-    $('#espessuras').innerHTML = ESPESSURAS[est.material].map(([v, n]) => `<button data-v="${v}">${n}</button>`).join('');
-    [...$('#espessuras').children].forEach(b => b.onclick = () => { est.esp[est.material] = Number(b.dataset.v); mostraEsp(); marcarEsp(); atualizar(); });
-    marcarEsp();
+    $('#espessuras').innerHTML = ESPESSURAS[est.material].map(([v, n]) => `<button data-v="${v}">${n}</button>`).join('') + (est.material === 'papel' ? '<button data-v="manual">Papelão manual</button>' : '');
+    [...$('#espessuras').children].forEach(b => b.onclick = () => {
+        est.manual = b.dataset.v === 'manual';
+        if (!est.manual) est.esp[est.material] = Number(b.dataset.v);
+        mostraEsp(); marcarEsp(); mostraFolga(); atualizar();
+        if (est.manual) $('#espessura-n').select();
+    });
+    marcarEsp(); mostraFolga();
 }
 
 $('#material').addEventListener('click', ev => {
@@ -120,7 +134,7 @@ function atualizar() {
 }
 function regenerar() {
     salvar();
-    const o = { material: est.material, modelo: est.modelo, espessura: est.esp[est.material], dente: est.dente, kerf: est.kerf, medidas: est.medidas[est.modelo] };
+    const o = { material: est.material, modelo: est.modelo, espessura: est.esp[est.material], dente: est.dente, kerf: est.kerf, folga: ehManual() ? est.folga : null, medidas: est.medidas[est.modelo] };
     res = gerar(o);
     lin = linhasFinais(res, est);
     quadros = calcularQuadros();
