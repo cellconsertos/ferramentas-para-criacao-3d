@@ -1,7 +1,7 @@
 // gravacao.js - arte para gravação a laser: texto em contorno (opentype.js) e imagem em raster ou contorno
 // Coordenadas da arte em mm, centradas em (0,0), com y para cima.
 import opentype from '../letras/vendor/opentype.module.js';
-import { juntar } from './caixas.js?v=8';
+import { juntar } from './caixas.js?v=9';
 
 export const FONTES = [
     ['Archivo Black', 'ArchivoBlack-Regular.ttf'], ['Alfa Slab One', 'AlfaSlabOne-Regular.ttf'], ['Bowlby One', 'BowlbyOne-Regular.ttf'],

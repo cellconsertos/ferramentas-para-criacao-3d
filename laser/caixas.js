@@ -9,6 +9,7 @@ export const MODELOS = [
     { id: 'acoplada', nome: 'Tampa acoplada', madeira: false, campos: [['L', 'Comprimento', 100], ['W', 'Largura', 70], ['H', 'Altura', 40]] },
     { id: 'trava', nome: 'Acoplada com trava', madeira: false, campos: [['L', 'Comprimento', 100], ['W', 'Largura', 70], ['H', 'Altura', 40]] },
     { id: 'correio', nome: 'Caixa correio', madeira: false, campos: [['L', 'Comprimento', 200], ['W', 'Largura', 150], ['H', 'Altura', 60]] },
+    { id: 'mercado', nome: 'Caixa de mercado', madeira: false, campos: [['L', 'Comprimento', 200], ['W', 'Largura', 150], ['H', 'Altura', 150]] },
     { id: 'automatico', nome: 'Fundo automático', madeira: false, campos: [['L', 'Comprimento', 80], ['W', 'Largura', 50], ['H', 'Altura', 120]] },
     { id: 'travesseiro', nome: 'Travesseiro', madeira: false, campos: [['L', 'Comprimento', 160], ['W', 'Largura', 80], ['H', 'Espessura', 30]] },
     { id: 'piramide', nome: 'Pirâmide', madeira: false, campos: [['L', 'Base: comprimento', 80], ['W', 'Base: largura', 80], ['H', 'Altura', 90]] },
@@ -227,6 +228,22 @@ function papel(modelo, p, avisos, notas) {
         }
         if (modelo !== 'visor') notas.push('Fundo automático: cole os triângulos (entre a dobra diagonal e a borda) nas abas vizinhas antes de colar a lateral.');
         pecas.push(P);
+    } else if (modelo === 'mercado') {
+        // caixa de transporte (FEFCO 0201): cola só na lateral, 4 abas em cima e 4 embaixo. As abas das
+        // laterais fecham primeiro, por dentro; as da frente e de trás vêm por cima e se encontram no meio
+        const dq = e * kt, Lp = L + e, Wp = W + e + dq, Hp = H + (kt ? 3 : 2) * e, g = abaCola(Math.min(Lp, Wp), e);
+        const P = Peca('Caixa', { modo: 'empe', pos: [0, Hp / 2, 0] });
+        // no material grosso as abas de dentro dobram uma espessura antes das de fora
+        const T = tubo(P, Lp, Wp, Hp, g, [], { q: dq, alt: [[0, Hp], [dq, Hp - dq], [0, Hp], [dq, Hp - dq]] });
+        const vao = Math.max(0.3, e * 0.15), dF = Wp / 2 - vao, dD = Math.min(Wp, Lp) / 2 - vao, rec = Math.max(0.5, canto(e));
+        for (const emCima of [false, true]) for (const i of [0, 1, 2, 3]) {
+            const dentro = i % 2 === 1, y = T.alt[i][emCima ? 1 : 0], n = emCima ? [0, 1] : [0, -1], d = dentro ? dD : dF;
+            const [A, B] = encurtar([T.X[i], y], [T.X[i + 1], y], dentro ? rec : canto(e), dentro ? rec : canto(e));
+            face(P, trap(A, B, n, d, 0, 0), T.f[i], [A, B], dentro && !kt ? 91.5 : 90, [], emCima ? { angAberta: dentro ? -25 : -40 } : {});
+        }
+        pecas.push(P);
+        notas.push('Cole só a aba da lateral. Para fechar, dobre primeiro as duas abas das laterais e depois as da frente e de trás, que se encontram no meio. Passe fita na emenda, embaixo e em cima.');
+        if (W > 2 * L) avisos.push('Com a largura maior que o dobro do comprimento, as abas de fora ficam muito compridas: troque o comprimento pela largura.');
     } else if (modelo === 'travesseiro') {
         const s = Math.min(H / 2, W * 0.45);
         if (H / 2 > W * 0.45) avisos.push('Espessura grande demais para a largura: foi limitada.');

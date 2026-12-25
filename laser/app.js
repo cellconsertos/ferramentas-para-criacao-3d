@@ -1,9 +1,9 @@
 // app.js - área Corte e Gravação a Laser: gerador de caixas
 import * as THREE from 'three';
 import { OrbitControls } from '../letras/vendor/OrbitControls.js';
-import { MODELOS, LIMITES, gerar, linhasFinais, fmt, folgaAuto } from './caixas.js?v=8';
-import * as EX from './exportar.js?v=8';
-import * as GR from './gravacao.js?v=8';
+import { MODELOS, LIMITES, gerar, linhasFinais, fmt, folgaAuto } from './caixas.js?v=9';
+import * as EX from './exportar.js?v=9';
+import * as GR from './gravacao.js?v=9';
 
 const $ = s => document.querySelector(s);
 const CHAVE = 'laser-caixas-v1';
@@ -12,6 +12,7 @@ const ICONES = {
     acoplada: '<path d="M6 20h28v14H6z"/><path d="M6 20l6-11h28l-6 11"/><path d="M34 20v6"/>',
     trava: '<path d="M6 20h28v14H6z"/><path d="M6 20l6-11h28l-6 11"/><path d="M34 20v6"/><path d="M3 23h5M32 23h5" stroke-width="2.4"/>',
     correio: '<path d="M5 22h30v12H5z"/><path d="M5 22l5-9h30l-5 9"/><path d="M12 28h10M12 31h6"/>',
+    mercado: '<path d="M8 16h24v18H8z"/><path d="M8 16l-5-6h11l6 6M32 16l5-6H26l-6 6"/><path d="M20 16v18" stroke-dasharray="3 3"/>',
     automatico: '<path d="M11 9h14v26H11z"/><path d="M11 9l5-4h14l-5 4M25 9l5-4v26l-5 4"/><path d="M11 35l7-6 7 6"/>',
     travesseiro: '<path d="M5 20c6-8 24-8 30 0c-6 8-24 8-30 0z"/><path d="M5 20c2-3 2 3 0 0M35 20c-2-3-2 3 0 0"/><path d="M12 20h16"/>',
     piramide: '<path d="M20 5L5 32l12 4 18-6z"/><path d="M20 5l-3 31M20 5l15 25"/>',
